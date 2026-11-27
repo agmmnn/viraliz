@@ -315,7 +315,6 @@ export function ExportVideoModal({
   sounds: SavedSound[];
   onExport: (opts: {
     format: "standard" | "micro-loop";
-    motion: "none" | "subtle-zoom";
     beatSync: boolean;
     soundId?: string;
     mute: boolean;
@@ -323,7 +322,6 @@ export function ExportVideoModal({
 }) {
   const [format, setFormat] = React.useState<"standard" | "micro-loop">("standard");
   const [beatSync, setBeatSync] = React.useState(true);
-  const [subtleZoom, setSubtleZoom] = React.useState(false);
   const [mute, setMute] = React.useState(false);
   const [soundId, setSoundId] = React.useState<string>("__deck__");
   const [busy, setBusy] = React.useState(false);
@@ -334,7 +332,6 @@ export function ExportVideoModal({
     try {
       await onExport({
         format,
-        motion: subtleZoom ? "subtle-zoom" : "none",
         beatSync,
         soundId: soundId === "__deck__" ? undefined : soundId,
         mute,
@@ -351,7 +348,7 @@ export function ExportVideoModal({
         <DialogHeader>
           <DialogTitle>Export MP4 Video</DialogTitle>
           <DialogDescription>
-            Native static TikTok cuts by default (zero Ken Burns), with optional FFmpeg downbeat Beat-Sync.
+            Clean static TikTok cuts, with optional FFmpeg downbeat Beat-Sync.
           </DialogDescription>
         </DialogHeader>
 
@@ -402,22 +399,6 @@ export function ExportVideoModal({
               <Switch
                 checked={beatSync}
                 onCheckedChange={(v) => setBeatSync(Boolean(v))}
-                className="uisdk-switch"
-              >
-                <SwitchThumb className="uisdk-switch-thumb" />
-              </Switch>
-            </div>
-
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex flex-col gap-0.5">
-                <span className="text-sm font-medium">Subtle Zoom (Opt-in)</span>
-                <span className="text-xs text-muted-foreground">
-                  Off by default for authentic static TikTok slides
-                </span>
-              </div>
-              <Switch
-                checked={subtleZoom}
-                onCheckedChange={(v) => setSubtleZoom(Boolean(v))}
                 className="uisdk-switch"
               >
                 <SwitchThumb className="uisdk-switch-thumb" />

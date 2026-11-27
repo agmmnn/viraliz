@@ -872,7 +872,7 @@ describe("Advanced Prompts & Pixel-Luma Dynamic Text Placement", () => {
     });
     expect(html).toContain("color: #fef08a;");
 
-    // Micro-loop MP4 export (6-10s loopable, static by default — zero Ken Burns — plus real bg-video transparent PNG overlay test)
+    // Micro-loop MP4 export (6-10s loopable, static by default, plus real bg-video transparent PNG overlay test)
     const shw = store.listSlideshows()[0];
     const loopMp4 = await exportSlideshowVideo(store, shw.id, {
       format: "micro-loop",
@@ -880,7 +880,6 @@ describe("Advanced Prompts & Pixel-Luma Dynamic Text Placement", () => {
       targetTotalSec: 6.5,
     });
     expect(loopMp4.format).toBe("micro-loop");
-    expect(loopMp4.motion).toBe("none");
     expect(loopMp4.backgroundVideoUsed).toBeNull();
     expect(loopMp4.durationSec).toBeCloseTo(6.5, 1);
     expect(existsSync(loopMp4.videoPath)).toBe(true);
@@ -911,7 +910,6 @@ describe("Advanced Prompts & Pixel-Luma Dynamic Text Placement", () => {
       outputPath: bgOut,
     });
     expect(vidOverlay.backgroundVideoUsed).toBe(bgClip);
-    expect(vidOverlay.motion).toBe("none");
     expect(existsSync(vidOverlay.videoPath)).toBe(true);
   }, 45_000);
 

@@ -623,13 +623,12 @@ export function createMcpServer(store: Store): McpServer {
 
   server.tool(
     "slideshows_export_video",
-    "Export a slideshow as an H.264 MP4 video using FFmpeg (supports format='micro-loop' for 6-10s Ken Burns clips, beatSync=true, and soundId from the Sound Library).",
+    "Export a slideshow as an H.264 MP4 video using FFmpeg (supports format='micro-loop' for 6-10s loopable clips, beatSync=true, and soundId from the Sound Library).",
     {
       id: z.string(),
       format: z.enum(["standard", "micro-loop"]).optional(),
       secondsPerSlide: z.number().min(0.8).max(10).optional(),
       fadeSeconds: z.number().min(0).max(2).optional(),
-      motion: z.enum(["none", "subtle-zoom"]).default("none"),
       backgroundVideoPath: z.string().optional(),
       beatSync: z.boolean().optional(),
       safeZoneSec: z.number().min(0.8).max(5).optional(),

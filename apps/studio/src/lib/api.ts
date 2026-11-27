@@ -118,7 +118,6 @@ export const studioApi = {
     id: string,
     opts: {
       format?: "standard" | "micro-loop";
-      motion?: "none" | "subtle-zoom";
       beatSync?: boolean;
       soundId?: string;
       targetTotalSec?: number;

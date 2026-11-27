@@ -10,13 +10,9 @@ import {
 } from "./beat-sync.ts";
 import { renderSlideOverlaysToPngBuffers, renderSlideshowToDisk } from "./render.ts";
 
-export type VideoMotionMode = "none" | "subtle-zoom";
-
 export interface VideoExportOptions {
   /** "standard" (static slides + xfade) or "micro-loop" (6-10s loopable clip — static by default, or paired with real backgroundVideoPath). */
   format?: "standard" | "micro-loop";
-  /** Slide camera motion. Defaults to "none" (authentic native TikTok static slides; zero zooming text). */
-  motion?: VideoMotionMode;
   /**
    * Optional real vertical video clip (e.g. handheld 6-10s UGC clip).
    * When set, each slide's TikTok text overlay is rendered as a transparent 1080x1920 PNG
@@ -47,7 +43,6 @@ export interface VideoExportOptions {
 export interface VideoExportResult {
   videoPath: string;
   format: "standard" | "micro-loop";
-  motion: VideoMotionMode;
   backgroundVideoUsed: string | null;
   durationSec: number;
   slideCount: number;
@@ -125,8 +120,6 @@ export async function exportSlideshowVideo(
   const hasAudio = Boolean(resolvedAudioPath && existsSync(resolvedAudioPath));
   const format = options?.format ?? "standard";
   const isMicroLoop = format === "micro-loop";
-  // Authentic TikTok default: ZERO Ken Burns zoom. Only opt-in via explicit motion: "subtle-zoom".
-  const motion: VideoMotionMode = bgVideoPath ? "none" : (options?.motion ?? "none");
   const fps = options?.fps ?? 30;
   // Beat-sync defaults to a snappier 0.18s crossfade so downbeat transitions feel crisp
   const requestedFade =
@@ -266,7 +259,6 @@ export async function exportSlideshowVideo(
     return {
       videoPath: outPath,
       format,
-      motion: "none",
       backgroundVideoUsed: bgVideoPath,
       durationSec: Number(totalSec.toFixed(2)),
       slideCount,
@@ -281,7 +273,7 @@ export async function exportSlideshowVideo(
     };
   }
 
-  // ---- Mode B: Static Slide JPEGs (Clean Native TikTok Cuts / Crossfades; Opt-In Zoom Only) ----
+  // ---- Mode B: Static Slide JPEGs (Clean Native TikTok Cuts / Crossfades) ----
   const minSlideDur = Math.min(...slideDurationsSec);
   const fadeSeconds = Number(
     Math.min(minSlideDur * 0.4, Math.max(0, requestedFade)).toFixed(3),
@@ -301,16 +293,10 @@ export async function exportSlideshowVideo(
     }
   }
 
-  const useZoom = motion === "subtle-zoom";
   const args: string[] = ["-y"];
 
   for (let i = 0; i < files.length; i++) {
-    if (useZoom) {
-      // Single image frame input: zoompan=d=<totalFrames> generates the exact timed video stream
-      args.push("-i", files[i]);
-    } else {
-      args.push("-loop", "1", "-t", String(inputDurations[i]), "-i", files[i]);
-    }
+    args.push("-loop", "1", "-t", String(inputDurations[i]), "-i", files[i]);
   }
 
   if (hasAudio && resolvedAudioPath) {
@@ -319,15 +305,7 @@ export async function exportSlideshowVideo(
 
   const filterParts: string[] = [];
   for (let i = 0; i < files.length; i++) {
-    if (useZoom) {
-      const totalFrames = Math.max(15, Math.round(inputDurations[i] * fps));
-      const zoomStep = Number((0.065 / totalFrames).toFixed(6));
-      filterParts.push(
-        `[${i}:v]scale=${Math.round(canvasW * 1.12)}:-1,zoompan=z='min(zoom+${zoomStep},1.07)':d=${totalFrames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${canvasW}x${canvasH}:fps=${fps},format=yuv420p,setsar=1[v${i}]`,
-      );
-    } else {
-      filterParts.push(`[${i}:v]fps=${fps},format=yuv420p,setsar=1[v${i}]`);
-    }
+    filterParts.push(`[${i}:v]fps=${fps},format=yuv420p,setsar=1[v${i}]`);
   }
 
   let finalVideoLabel = "v0";
@@ -395,7 +373,6 @@ export async function exportSlideshowVideo(
   return {
     videoPath: outPath,
     format,
-    motion,
     backgroundVideoUsed: null,
     durationSec,
     slideCount: files.length,

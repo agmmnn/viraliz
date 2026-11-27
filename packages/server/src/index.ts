@@ -736,7 +736,6 @@ export async function startViralizServer(options?: {
         if (action === "video" && method === "POST") {
           const body = await readJsonBody<{
             format?: "standard" | "micro-loop";
-            motion?: "none" | "subtle-zoom";
             backgroundVideoPath?: string;
             beatSync?: boolean;
             soundId?: string;

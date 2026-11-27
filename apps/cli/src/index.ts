@@ -974,7 +974,6 @@ showCmd
   .command("video <id>")
   .description("Export a slideshow as an MP4 video via FFmpeg (supports --beat-sync, --format micro-loop, --bg-video <clip.mp4>, and --sound <soundId>)")
   .option("--format <mode>", "standard | micro-loop (6-10s loopable clip, static by default or paired with --bg-video)", "standard")
-  .option("--motion <mode>", "none | subtle-zoom (default: none — authentic static TikTok slides)", "none")
   .option("--bg-video <path>", "Optional real vertical video clip to layer motionless transparent TikTok text overlays onto")
   .option("--seconds <n>", "Seconds per slide (or preferred pacing for beat-sync)", (v) => Number.parseFloat(v))
   .option("--fade <n>", "Crossfade duration in seconds", (v) => Number.parseFloat(v))
@@ -991,7 +990,6 @@ showCmd
     try {
       const res = await exportSlideshowVideo(store, id, {
         format: opts.format as "standard" | "micro-loop",
-        motion: opts.motion as "none" | "subtle-zoom",
         backgroundVideoPath: opts.bgVideo,
         secondsPerSlide: opts.seconds,
         fadeSeconds: opts.fade,
