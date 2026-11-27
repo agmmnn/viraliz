@@ -1,0 +1,25 @@
+name = "viraliz-relay"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+
+# Runs every 5 minutes to publish due scheduled TikTok posts even when your Mac is off
+[triggers]
+crons = ["*/5 * * * *"]
+
+# R2 bucket for temporary TikTok PULL_FROM_URL photo/video hosting (auto-deleted 1h after publish)
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "viraliz-media"
+
+# KV namespace for one-time OAuth claim codes and scheduled jobs
+[[kv_namespaces]]
+binding = "STATE_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+# Configure secrets via `wrangler secret put`:
+#   wrangler secret put RELAY_SECRET
+#   wrangler secret put TIKTOK_CLIENT_KEY
+#   wrangler secret put TIKTOK_CLIENT_SECRET
+# Optional public base URL variable if using a custom verified domain:
+# [vars]
+# PUBLIC_BASE_URL = "https://relay.yourdomain.com"

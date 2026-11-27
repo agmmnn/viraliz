@@ -1,0 +1,16 @@
+{
+  "name": "@viraliz/renderer",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@viraliz/core": "workspace:*",
+    "playwright-core": "^1.52.0"
+  }
+}

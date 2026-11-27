@@ -1,0 +1,17 @@
+{
+  "name": "@viraliz/scrapers",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@viraliz/core": "workspace:*",
+    "@viraliz/renderer": "workspace:*",
+    "playwright-core": "^1.52.0"
+  }
+}

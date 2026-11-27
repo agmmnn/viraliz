@@ -1,0 +1,960 @@
+import {
+  Add01Icon,
+  Calendar03Icon,
+  CheckmarkCircle02Icon,
+  Compass01Icon,
+  DashboardSquare01Icon,
+  Download01Icon,
+  Edit02Icon,
+  Film01Icon,
+  LiveStreaming02Icon,
+  Loading03Icon,
+  MagicWand01Icon,
+  Moon02Icon,
+  Sun02Icon,
+} from "@hugeicons/core-free-icons";
+import { createAgent } from "@ui-sdk/react/agent";
+import {
+  SegmentedControl,
+  SegmentedControlIndicator,
+  SegmentedControlItem,
+} from "@ui-sdk/react/segmented-control";
+import * as React from "react";
+import { Toaster, toast } from "sonner";
+import { CalendarView } from "@/components/CalendarView";
+import { CanvasStage } from "@/components/CanvasStage";
+import { ExploreView } from "@/components/ExploreView";
+import { LeftSidebar } from "@/components/LeftSidebar";
+import { LibraryView } from "@/components/LibraryView";
+import { RightInspector } from "@/components/RightInspector";
+import {
+  EditorialCardModal,
+  ExportVideoModal,
+  IosFolderModal,
+  NewDeckModal,
+} from "@/components/StudioModals";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
+import { studioApi } from "@/lib/api";
+import type {
+  Asset,
+  BackgroundJob,
+  Blueprint,
+  CalendarEntry,
+  ConnectedAccount,
+  FontSpec,
+  LintReport,
+  Persona,
+  Product,
+  SavedSound,
+  Slide,
+  Slideshow,
+  TextBlock,
+  VoiceProfile,
+} from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+declare global {
+  interface Window {
+    __viralizAgent?: ReturnType<typeof createAgent>;
+    __viralizDesktop?: {
+      isElectron: boolean;
+      platform: string;
+      onMenuAction?: (cb: (action: string) => void) => () => void;
+    };
+  }
+}
+
+export function App() {
+  const [theme, setTheme] = React.useState<"light" | "dark">(() => {
+    if (typeof window === "undefined") return "dark";
+    return document.documentElement.classList.contains("dark") ? "dark" : "light";
+  });
+
+  React.useEffect(() => {
+    const root = document.documentElement;
+    if (theme === "dark") root.classList.add("dark");
+    else root.classList.remove("dark");
+    try {
+      localStorage.setItem("viraliz-theme", theme);
+    } catch {}
+  }, [theme]);
+
+  const toggleTheme = React.useCallback(() => {
+    setTheme((t) => (t === "dark" ? "light" : "dark"));
+  }, []);
+
+  const [workspace, setWorkspace] = React.useState<"editor" | "explore" | "library" | "calendar">(
+    "editor",
+  );
+  const [slideshows, setSlideshows] = React.useState<Slideshow[]>([]);
+  const [activeId, setActiveId] = React.useState<string | null>(null);
+  const [slideIndex, setSlideIndex] = React.useState(0);
+  const [selectedBlockId, setSelectedBlockId] = React.useState<string | null>(null);
+  const [showSafeZones, setShowSafeZones] = React.useState(false);
+  const [viewMode, setViewMode] = React.useState<"canvas" | "tiktok" | "video">("canvas");
+  const [renderBust, setRenderBust] = React.useState(() => Date.now());
+
+  const [products, setProducts] = React.useState<Product[]>([]);
+  const [blueprints, setBlueprints] = React.useState<Blueprint[]>([]);
+  const [personas, setPersonas] = React.useState<Persona[]>([]);
+  const [sounds, setSounds] = React.useState<SavedSound[]>([]);
+  const [accounts, setAccounts] = React.useState<ConnectedAccount[]>([]);
+  const [calendar, setCalendar] = React.useState<CalendarEntry[]>([]);
+  const [assets, setAssets] = React.useState<Asset[]>([]);
+  const [fonts, setFonts] = React.useState<FontSpec[]>([]);
+  const [hooks, setHooks] = React.useState<
+    Array<{ id: string; name: string; pattern: string; example: string; bestVoice: VoiceProfile }>
+  >([]);
+  const [jobs, setJobs] = React.useState<BackgroundJob[]>([]);
+
+  const [voiceProfile, setVoiceProfile] = React.useState<VoiceProfile>("genz-casual");
+  const [aiProvider, setAiProvider] = React.useState<
+    "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai"
+  >("codex-cli");
+  const [lint, setLint] = React.useState<LintReport | null>(null);
+
+  const [sseConnected, setSseConnected] = React.useState(false);
+  const [syncPulse, setSyncPulse] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+  const [optimizing, setOptimizing] = React.useState(false);
+
+  const [newDeckOpen, setNewDeckOpen] = React.useState(false);
+  const [exportVideoOpen, setExportVideoOpen] = React.useState(false);
+  const [iosFolderOpen, setIosFolderOpen] = React.useState(false);
+  const [editorialOpen, setEditorialOpen] = React.useState(false);
+
+  const saveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastLocalDeckPatchRef = React.useRef<{ id: string; at: number } | null>(null);
+  const activeIdRef = React.useRef<string | null>(null);
+  activeIdRef.current = activeId;
+
+  // Expose @ui-sdk/react agent handle for AI co-pilot inspection
+  React.useEffect(() => {
+    try {
+      window.__viralizAgent = createAgent();
+    } catch {}
+  }, []);
+
+  const loadWorkspace = React.useCallback(async (selectId?: string) => {
+    const [decks, prods, bps, pers, snds, accs, cal, asts, fnts, hks, jbs] = await Promise.all([
+      studioApi.listSlideshows(),
+      studioApi.listProducts(),
+      studioApi.listBlueprints(),
+      studioApi.listPersonas(),
+      studioApi.listSounds(),
+      studioApi.listAccounts(),
+      studioApi.getCalendar(),
+      studioApi.listAssets(),
+      studioApi.listFonts(),
+      studioApi.listHooks(),
+      studioApi.listJobs(),
+    ]);
+    setSlideshows(decks);
+    setProducts(prods);
+    setBlueprints(bps);
+    setPersonas(pers);
+    setSounds(snds);
+    setAccounts(accs);
+    setCalendar(cal);
+    setAssets(asts);
+    setFonts(fnts);
+    setHooks(hks);
+    setJobs(jbs);
+    setActiveId((prev) => {
+      if (selectId && decks.some((d) => d.id === selectId)) return selectId;
+      if (prev && decks.some((d) => d.id === prev)) return prev;
+      return decks[0]?.id ?? null;
+    });
+    // Load slower system status/settings probe asynchronously so UI paints instantly
+    void studioApi
+      .status()
+      .then((stat) => {
+        if (stat.settings?.aiProvider) {
+          setAiProvider(stat.settings.aiProvider);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  React.useEffect(() => {
+    void loadWorkspace().catch((err) => {
+      toast.error(`Failed to connect to Viraliz daemon: ${err.message}`);
+    });
+  }, [loadWorkspace]);
+
+  // Real-time SSE Live Sync (Store writes + stdio MCP proxy + PRAGMA data_version external CLI sync + Job progress)
+  React.useEffect(() => {
+    const es = new EventSource("/api/events");
+    es.addEventListener("connected", () => setSseConnected(true));
+    es.onerror = () => setSseConnected(false);
+
+    es.addEventListener("store.change", (ev) => {
+      setSseConnected(true);
+      try {
+        const data = JSON.parse((ev as MessageEvent).data) as { type: string; id?: string };
+
+        // Skip self-originated deck.updated echo from our own debounced PATCH save
+        // (avoids redundant full listSlideshows refetch & image cache busting on every edit!)
+        const lastLocal = lastLocalDeckPatchRef.current;
+        const isSelfDeckEcho =
+          data.type === "deck.updated" &&
+          Boolean(lastLocal && data.id === lastLocal.id && Date.now() - lastLocal.at < 1800);
+        if (isSelfDeckEcho) return;
+
+        setSyncPulse(true);
+        setTimeout(() => setSyncPulse(false), 750);
+
+        if (
+          data.type === "deck.updated" ||
+          data.type === "deck.deleted" ||
+          data.type === "external.sync"
+        ) {
+          void studioApi.listSlideshows().then((decks) => {
+            setSlideshows(decks);
+            if (data.type === "external.sync") {
+              setRenderBust(Date.now());
+              toast.success("Synced external update from CLI / MCP agent");
+            } else if (data.type === "deck.updated" && data.id && !activeIdRef.current) {
+              setActiveId(data.id);
+            }
+          });
+        }
+        if (data.type === "asset.updated" || data.type === "external.sync") {
+          void studioApi.listAssets().then(setAssets);
+        }
+        if (data.type === "sound.updated" || data.type === "external.sync") {
+          void studioApi.listSounds().then(setSounds);
+        }
+        if (data.type === "product.updated" || data.type === "external.sync") {
+          void studioApi.listProducts().then(setProducts);
+        }
+        if (data.type === "persona.updated" || data.type === "external.sync") {
+          void studioApi.listPersonas().then(setPersonas);
+        }
+        if (data.type === "calendar.updated" || data.type === "external.sync") {
+          void studioApi.getCalendar().then(setCalendar);
+        }
+        if (data.type === "blueprint.updated" || data.type === "external.sync") {
+          void studioApi.listBlueprints().then(setBlueprints);
+        }
+      } catch {}
+    });
+
+    es.addEventListener("job.updated", (ev) => {
+      try {
+        const job = JSON.parse((ev as MessageEvent).data) as BackgroundJob;
+        setJobs((prev) => {
+          const rest = prev.filter((j) => j.id !== job.id);
+          return [job, ...rest].slice(0, 20);
+        });
+        if (job.status === "succeeded") {
+          setRenderBust(Date.now());
+          toast.success(`${job.label} finished`);
+          void studioApi.listSlideshows().then((decks) => {
+            setSlideshows(decks);
+            const resultObj = job.result as { slideshow?: Slideshow; videoPath?: string } | null;
+            if (resultObj?.slideshow?.id) {
+              setActiveId(resultObj.slideshow.id);
+              setSlideIndex(0);
+            }
+            if (job.kind === "slideshow.video" && resultObj?.videoPath) {
+              setViewMode("video");
+            }
+          });
+        } else if (job.status === "failed") {
+          toast.error(`${job.label} failed: ${job.error ?? "unknown error"}`);
+        }
+      } catch {}
+    });
+
+    return () => es.close();
+  }, []);
+
+  const activeSlideshow = React.useMemo(
+    () => slideshows.find((s) => s.id === activeId) ?? null,
+    [slideshows, activeId],
+  );
+
+  // Clamp slide index when switching decks
+  React.useEffect(() => {
+    if (!activeSlideshow) return;
+    if (slideIndex >= activeSlideshow.slides.length) {
+      setSlideIndex(Math.max(0, activeSlideshow.slides.length - 1));
+    }
+    const curSlide = activeSlideshow.slides[slideIndex];
+    setSelectedBlockId((prev) =>
+      curSlide?.texts.some((t) => t.id === prev) ? prev : (curSlide?.texts[0]?.id ?? null),
+    );
+  }, [activeSlideshow?.id, activeSlideshow?.slides.length, slideIndex]);
+
+  // Live debounced Anti-Slop Linter — ONLY re-runs when copy/hashtags/voice actually change
+  // (dragging sliders or changing colors/photos triggers 0 lint network calls!)
+  const lintTextKey = React.useMemo(() => {
+    if (!activeSlideshow) return "";
+    return JSON.stringify({
+      id: activeSlideshow.id,
+      title: activeSlideshow.title,
+      caption: activeSlideshow.caption,
+      hashtags: activeSlideshow.hashtags,
+      voiceProfile,
+      texts: activeSlideshow.slides.map((s) => s.texts.map((t) => t.text)),
+    });
+  }, [activeSlideshow, voiceProfile]);
+
+  const activeSlideshowRef = React.useRef<Slideshow | null>(null);
+  activeSlideshowRef.current = activeSlideshow;
+
+  React.useEffect(() => {
+    const deck = activeSlideshowRef.current;
+    if (!deck || !lintTextKey) {
+      setLint(null);
+      return;
+    }
+    let cancelled = false;
+    const t = setTimeout(() => {
+      const latest = activeSlideshowRef.current;
+      if (!latest) return;
+      studioApi
+        .lintSlideshow(latest.id, {
+          title: latest.title,
+          caption: latest.caption,
+          hashtags: latest.hashtags,
+          slides: latest.slides,
+          voiceProfile,
+        })
+        .then((r) => {
+          if (!cancelled) setLint(r);
+        })
+        .catch(() => {});
+    }, 220);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [lintTextKey, voiceProfile]);
+
+  // Keyboard navigation (ArrowLeft / ArrowRight when not typing)
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (!activeSlideshow) return;
+      if (e.key === "ArrowLeft") {
+        setSlideIndex((i) => Math.max(0, i - 1));
+      } else if (e.key === "ArrowRight") {
+        setSlideIndex((i) => Math.min(activeSlideshow.slides.length - 1, i + 1));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [activeSlideshow]);
+
+  // Optimistic local patch + debounced SQLite persistence
+  const patchActiveSlideshow = React.useCallback(
+    (updater: (prev: Slideshow) => Partial<Slideshow>) => {
+      if (!activeId) return;
+      let nextPatch: Partial<Slideshow> | null = null;
+      setSlideshows((prev) =>
+        prev.map((deck) => {
+          if (deck.id !== activeId) return deck;
+          nextPatch = updater(deck);
+          return { ...deck, ...nextPatch };
+        }),
+      );
+      if (!nextPatch) return;
+      const toSend = nextPatch;
+      const targetId = activeId;
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      setSaving(true);
+      saveTimerRef.current = setTimeout(() => {
+        lastLocalDeckPatchRef.current = { id: targetId, at: Date.now() };
+        studioApi
+          .updateSlideshow(targetId, toSend)
+          .catch((err) => toast.error(`Save failed: ${err.message}`))
+          .finally(() => setSaving(false));
+      }, 280);
+    },
+    [activeId],
+  );
+
+  const updateCurrentSlide = (patch: Partial<Slide>) => {
+    patchActiveSlideshow((deck) => ({
+      slides: deck.slides.map((s, idx) => (idx === slideIndex ? { ...s, ...patch } : s)),
+    }));
+  };
+
+  const updateTextBlock = (blockId: string, patch: Partial<TextBlock>) => {
+    patchActiveSlideshow((deck) => ({
+      slides: deck.slides.map((s, idx) =>
+        idx !== slideIndex
+          ? s
+          : {
+              ...s,
+              texts: s.texts.map((t) => (t.id === blockId ? { ...t, ...patch } : t)),
+            },
+      ),
+    }));
+  };
+
+  const handleAddTextBlock = () => {
+    const newId = `tb_${crypto.randomUUID().slice(0, 6)}`;
+    patchActiveSlideshow((deck) => ({
+      slides: deck.slides.map((s, idx) =>
+        idx !== slideIndex
+          ? s
+          : {
+              ...s,
+              texts: [
+                ...s.texts,
+                {
+                  id: newId,
+                  text: "new hook line",
+                  x: 50,
+                  y: 46,
+                  width: 72,
+                  align: "center",
+                  fontFamily: "TikTok Sans",
+                  color: "#ffffff",
+                  fontScale: 1,
+                  weight: 700,
+                  italic: false,
+                  style: "outline",
+                  lineHeight: 1.16,
+                },
+              ],
+            },
+      ),
+    }));
+    setSelectedBlockId(newId);
+  };
+
+  const handleDeleteTextBlock = (blockId: string) => {
+    patchActiveSlideshow((deck) => ({
+      slides: deck.slides.map((s, idx) =>
+        idx !== slideIndex ? s : { ...s, texts: s.texts.filter((t) => t.id !== blockId) },
+      ),
+    }));
+  };
+
+  const handleAddPhotoSlide = () => {
+    if (!activeSlideshow) return;
+    const newSlide: Slide = {
+      id: `sl_${crypto.randomUUID().slice(0, 6)}`,
+      kind: "photo",
+      backgroundColor: "#141418",
+      fit: "cover",
+      scrimOpacity: 0.14,
+      overlays: [],
+      texts: [
+        {
+          id: `tb_${crypto.randomUUID().slice(0, 6)}`,
+          text: "write something real",
+          x: 50,
+          y: 46,
+          width: 74,
+          align: "center",
+          fontFamily: "TikTok Display",
+          color: "#ffffff",
+          fontScale: 1.02,
+          weight: 700,
+          italic: false,
+          style: "outline",
+          lineHeight: 1.15,
+        },
+      ],
+    };
+    const nextIdx = activeSlideshow.slides.length;
+    patchActiveSlideshow((deck) => ({ slides: [...deck.slides, newSlide] }));
+    setSlideIndex(nextIdx);
+    setViewMode("canvas");
+  };
+
+  const handleMoveSlide = (from: number, to: number) => {
+    patchActiveSlideshow((deck) => {
+      const next = [...deck.slides];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      return { slides: next };
+    });
+    setSlideIndex(to);
+  };
+
+  const handleDuplicateSlide = (idx: number) => {
+    if (!activeSlideshow) return;
+    const src = activeSlideshow.slides[idx];
+    if (!src) return;
+    const clone: Slide = {
+      ...structuredClone(src),
+      id: `sl_${crypto.randomUUID().slice(0, 6)}`,
+      texts: src.texts.map((t) => ({ ...t, id: `tb_${crypto.randomUUID().slice(0, 6)}` })),
+    };
+    patchActiveSlideshow((deck) => {
+      const next = [...deck.slides];
+      next.splice(idx + 1, 0, clone);
+      return { slides: next };
+    });
+    setSlideIndex(idx + 1);
+  };
+
+  const handleDeleteSlide = (idx: number) => {
+    if (!activeSlideshow || activeSlideshow.slides.length <= 1) return;
+    patchActiveSlideshow((deck) => ({
+      slides: deck.slides.filter((_, i) => i !== idx),
+    }));
+    setSlideIndex(Math.max(0, idx - 1));
+  };
+
+  const handleInsertGraphicAssetSlide = (asset: Asset) => {
+    if (!activeSlideshow) return;
+    const newSlide: Slide = {
+      id: `sl_${crypto.randomUUID().slice(0, 6)}`,
+      kind: "graphic",
+      imageAssetId: asset.id,
+      imagePath: asset.filePath,
+      backgroundColor: "#141418",
+      fit: "cover",
+      scrimOpacity: 0,
+      overlays: [],
+      texts: [],
+    };
+    const nextIdx = slideIndex + 1;
+    patchActiveSlideshow((deck) => {
+      const next = [...deck.slides];
+      next.splice(nextIdx, 0, newSlide);
+      return { slides: next };
+    });
+    setSlideIndex(nextIdx);
+    setViewMode("canvas");
+    void studioApi.listAssets().then(setAssets);
+    toast.success("Inserted viral graphic slide");
+  };
+
+  // Electron macOS native menu shortcuts (Cmd+N, Cmd+1..4, Cmd+E)
+  React.useEffect(() => {
+    const cleanup = window.__viralizDesktop?.onMenuAction?.((action) => {
+      if (action === "new-deck") setNewDeckOpen(true);
+      else if (action === "export-video") setExportVideoOpen(true);
+      else if (action === "workspace-editor") setWorkspace("editor");
+      else if (action === "workspace-explore") setWorkspace("explore");
+      else if (action === "workspace-library") setWorkspace("library");
+      else if (action === "workspace-calendar") setWorkspace("calendar");
+      else if (action === "toggle-tiktok-phone") {
+        setWorkspace("editor");
+        setViewMode((m) => (m === "tiktok" ? "canvas" : "tiktok"));
+      }
+    });
+    return () => cleanup?.();
+  }, []);
+
+  const isMacElectron =
+    typeof window !== "undefined" &&
+    Boolean(window.__viralizDesktop?.isElectron) &&
+    window.__viralizDesktop?.platform === "darwin";
+
+  const activeRunningJob = jobs.find((j) => j.status === "running" || j.status === "queued");
+
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
+      <Toaster theme={theme} position="bottom-right" richColors />
+
+      {/* ---- TOP CHROME BAR (Apple + Linear Tactile Minimalism) ---- */}
+      <header
+        className={cn(
+          "surface-chrome electron-drag flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4",
+          isMacElectron && "pl-[84px]",
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          {/* Brand Mark */}
+          <div className="flex items-center gap-2.5">
+            <img
+              src="/logo-mark.png"
+              alt="Viraliz"
+              className="size-8 rounded-[9px] object-contain shadow-[0_2px_10px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.08)]"
+            />
+            <span className="text-[15px] font-semibold tracking-tight">Viraliz</span>
+          </div>
+
+          {/* Primary Workspace Switcher (@ui-sdk/react) */}
+          <SegmentedControl
+            value={workspace}
+            onValueChange={(v) => {
+              if (v === "editor" || v === "explore" || v === "library" || v === "calendar") {
+                setWorkspace(v);
+              }
+            }}
+            className="uisdk-segmented"
+          >
+            <SegmentedControlIndicator className="uisdk-segmented-indicator" />
+            <SegmentedControlItem value="editor" className="uisdk-segmented-item">
+              <Icon icon={Edit02Icon} className="size-3.5" />
+              Editor
+            </SegmentedControlItem>
+            <SegmentedControlItem value="explore" className="uisdk-segmented-item">
+              <Icon icon={Compass01Icon} className="size-3.5" />
+              Explore
+            </SegmentedControlItem>
+            <SegmentedControlItem value="library" className="uisdk-segmented-item">
+              <Icon icon={DashboardSquare01Icon} className="size-3.5" />
+              Library
+            </SegmentedControlItem>
+            <SegmentedControlItem value="calendar" className="uisdk-segmented-item">
+              <Icon icon={Calendar03Icon} className="size-3.5" />
+              Calendar
+            </SegmentedControlItem>
+          </SegmentedControl>
+
+          {/* Live MCP Sync Pill */}
+          <Badge
+            variant={sseConnected ? "success" : "secondary"}
+            className={cn(
+              "hidden gap-1.5 transition-shadow duration-150 xl:inline-flex",
+              syncPulse && "ring-2 ring-emerald-400/60",
+            )}
+          >
+            <Icon icon={LiveStreaming02Icon} className={cn("size-3.5", sseConnected && "animate-pulse")} />
+            {sseConnected ? "Live MCP" : "Offline"}
+          </Badge>
+
+          {saving && (
+            <span className="text-xs text-muted-foreground">Saving...</span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          {/* Active background job indicator */}
+          {activeRunningJob && (
+            <Badge variant="warning" className="gap-1.5">
+              <Icon icon={Loading03Icon} className="size-3.5 animate-spin-snappy" />
+              {activeRunningJob.label} ({activeRunningJob.progress}%)
+            </Badge>
+          )}
+
+          {/* Live Anti-Slop Score */}
+          {lint && (
+            <Badge
+              variant={
+                lint.score >= 90 ? "success" : lint.passed ? "warning" : "destructive"
+              }
+            >
+              <Icon icon={CheckmarkCircle02Icon} className="size-3.5" />
+              Lint {lint.score}/100
+            </Badge>
+          )}
+
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            title={theme === "dark" ? "Light mode" : "Dark mode"}
+            onClick={toggleTheme}
+          >
+            <Icon icon={theme === "dark" ? Sun02Icon : Moon02Icon} />
+          </Button>
+
+          <Button size="sm" variant="ghost" onClick={() => setNewDeckOpen(true)}>
+            <Icon icon={Add01Icon} />
+            New
+          </Button>
+
+          {activeSlideshow && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={optimizing}
+                onClick={async () => {
+                  setOptimizing(true);
+                  try {
+                    const res = await studioApi.optimizeLayout(activeSlideshow.id);
+                    const updated =
+                      res?.slideshow ?? (await studioApi.getSlideshow(activeSlideshow.id));
+                    if (updated?.id) {
+                      setSlideshows((prev) =>
+                        prev.map((d) => (d.id === updated.id ? updated : d)),
+                      );
+                    }
+                    const count = res?.adjustments?.length ?? 0;
+                    toast.success(
+                      count > 0
+                        ? `Auto-Layout adjusted ${count} slide(s) for contrast & TikTok safe zones`
+                        : "Already optimal — text is inside safe zones with clean contrast",
+                    );
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Optimization failed");
+                  } finally {
+                    setOptimizing(false);
+                  }
+                }}
+              >
+                {optimizing ? (
+                  <Icon icon={Loading03Icon} className="animate-spin-snappy" />
+                ) : (
+                  <Icon icon={MagicWand01Icon} />
+                )}
+                Auto-Layout
+              </Button>
+
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={async () => {
+                  await studioApi.renderSlideshow(activeSlideshow.id, false);
+                  toast.message("Rendering 1080×1920 JPEGs...");
+                }}
+              >
+                <Icon icon={Download01Icon} />
+                Render
+              </Button>
+
+              <Button size="sm" onClick={() => setExportVideoOpen(true)}>
+                <Icon icon={Film01Icon} />
+                Export MP4
+              </Button>
+            </>
+          )}
+        </div>
+      </header>
+
+      {/* ---- WORKSPACE BODY ---- */}
+      <main className="flex min-h-0 flex-1 overflow-hidden">
+        {workspace === "explore" ? (
+          <ExploreView
+            blueprints={blueprints}
+            products={products}
+            hooks={hooks}
+            aiProvider={aiProvider}
+            onReload={loadWorkspace}
+            onSwitchToEditor={() => setWorkspace("editor")}
+          />
+        ) : workspace === "library" ? (
+          <LibraryView
+            products={products}
+            personas={personas}
+            sounds={sounds}
+            activeSlideshow={activeSlideshow}
+            onAttachSoundToDeck={(snd) => {
+              patchActiveSlideshow(() => ({
+                music: {
+                  id: snd.musicId,
+                  title: snd.title,
+                  author: snd.author,
+                  durationSec: snd.durationSec,
+                  pageUrl: snd.pageUrl,
+                  playUrl: null,
+                  localPath: snd.localPath,
+                },
+              }));
+              toast.success(`Attached "${snd.title}" to active deck`);
+            }}
+            onReload={loadWorkspace}
+          />
+        ) : workspace === "calendar" ? (
+          <CalendarView
+            slideshows={slideshows}
+            accounts={accounts}
+            calendar={calendar}
+            onReload={loadWorkspace}
+          />
+        ) : (
+        <>
+        <LeftSidebar
+          slideshows={slideshows}
+          activeSlideshow={activeSlideshow}
+          slideIndex={slideIndex}
+          renderBust={renderBust}
+          onSelectSlideshow={(id) => {
+            setActiveId(id);
+            setSlideIndex(0);
+            setViewMode((m) => (m === "video" ? "canvas" : m));
+          }}
+          onSelectSlide={(idx) => {
+            setSlideIndex(idx);
+            setViewMode((m) => (m === "video" ? "canvas" : m));
+          }}
+          onDeleteSlideshow={async (id) => {
+            await studioApi.deleteSlideshow(id);
+            toast.success("Deck deleted");
+            await loadWorkspace();
+          }}
+          onAddPhotoSlide={handleAddPhotoSlide}
+          onMoveSlide={handleMoveSlide}
+          onDuplicateSlide={handleDuplicateSlide}
+          onDeleteSlide={handleDeleteSlide}
+          onOpenNewDeck={() => setNewDeckOpen(true)}
+          onOpenIosFolder={() => setIosFolderOpen(true)}
+          onOpenEditorialCard={() => setEditorialOpen(true)}
+        />
+
+        {activeSlideshow ? (
+          <>
+            <CanvasStage
+              slideshow={activeSlideshow}
+              product={products.find((p) => p.id === activeSlideshow.productId) ?? null}
+              slideIndex={slideIndex}
+              selectedBlockId={selectedBlockId}
+              showSafeZones={showSafeZones}
+              viewMode={viewMode}
+              renderBust={renderBust}
+              onSelectSlide={setSlideIndex}
+              onSelectBlock={setSelectedBlockId}
+              onMoveBlock={(blockId, x, y) => updateTextBlock(blockId, { x, y })}
+              onToggleSafeZones={() => setShowSafeZones((v) => !v)}
+              onChangeViewMode={setViewMode}
+            />
+
+            <RightInspector
+              slideshow={activeSlideshow}
+              slideIndex={slideIndex}
+              selectedBlockId={selectedBlockId}
+              fonts={fonts}
+              assets={assets}
+              sounds={sounds}
+              lint={lint}
+              voiceProfile={voiceProfile}
+              jobs={jobs}
+              onChangeVoiceProfile={setVoiceProfile}
+              onSelectBlock={setSelectedBlockId}
+              onUpdateSlide={updateCurrentSlide}
+              onUpdateBlock={updateTextBlock}
+              onAddTextBlock={handleAddTextBlock}
+              onDeleteTextBlock={handleDeleteTextBlock}
+              onUpdateDeckMeta={(patch) => patchActiveSlideshow(() => patch)}
+              onApplyImageAsset={(asset) => {
+                updateCurrentSlide({
+                  imageAssetId: asset.id,
+                  imagePath: asset.filePath,
+                });
+                void studioApi.listAssets().then(setAssets);
+                toast.success("Applied photo to slide");
+              }}
+              onFillImages={async () => {
+                await studioApi.fillImages(activeSlideshow.id, "pinterest");
+                toast.message("Auto-filling slides from Pinterest + Vision AI...");
+              }}
+              onOpenIosFolder={() => setIosFolderOpen(true)}
+              onOpenEditorialCard={() => setEditorialOpen(true)}
+            />
+          </>
+        ) : (
+          <div className="stage-ambient flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+            <div className="surface-card flex max-w-md flex-col items-center gap-4 rounded-2xl p-8">
+              <img
+                src="/logo-mark.png"
+                alt="Viraliz"
+                className="size-14 rounded-2xl object-contain shadow-[0_8px_24px_rgba(0,0,0,0.65),0_0_0_1px_rgba(255,255,255,0.1)]"
+              />
+              <h2 className="text-lg font-semibold">Welcome to Viraliz Studio</h2>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Create a viral deck here or generate one from Claude Code / Codex / Antigravity — it will appear live on this canvas.
+              </p>
+              <Button size="lg" onClick={() => setNewDeckOpen(true)}>
+                <Icon icon={Add01Icon} />
+                Create First Deck
+              </Button>
+            </div>
+          </div>
+        )}
+        </>
+        )}
+      </main>
+
+      {/* ---- MODALS ---- */}
+      <NewDeckModal
+        open={newDeckOpen}
+        onOpenChange={setNewDeckOpen}
+        products={products}
+        personas={personas}
+        hooks={hooks}
+        aiProvider={aiProvider}
+        onChangeAiProvider={(p) => {
+          setAiProvider(p);
+          void studioApi.updateSettings({ aiProvider: p }).catch(() => {});
+        }}
+        onCreateBlank={async (title, productId) => {
+          const created = await studioApi.createSlideshow({
+            title,
+            productId: productId ?? null,
+            slides: [
+              {
+                id: `sl_${crypto.randomUUID().slice(0, 6)}`,
+                kind: "photo",
+                backgroundColor: "#141418",
+                fit: "cover",
+                scrimOpacity: 0.14,
+                overlays: [],
+                texts: [
+                  {
+                    id: `tb_${crypto.randomUUID().slice(0, 6)}`,
+                    text: title,
+                    x: 50,
+                    y: 45,
+                    width: 74,
+                    align: "center",
+                    fontFamily: "TikTok Display",
+                    color: "#ffffff",
+                    fontScale: 1.05,
+                    weight: 700,
+                    italic: false,
+                    style: "outline",
+                    lineHeight: 1.15,
+                  },
+                ],
+              },
+            ],
+          });
+          await loadWorkspace(created.id);
+          toast.success("Created blank deck");
+        }}
+        onGenerateAi={async (body) => {
+          await studioApi.generateDraft(body);
+          toast.message("Generating AI slideshow draft...");
+        }}
+        onGenerateMicroLoop={async (body) => {
+          await studioApi.generateMicroLoop(body);
+          toast.message("Generating viral micro-loop...");
+        }}
+      />
+
+      {activeSlideshow && (
+        <>
+          <ExportVideoModal
+            open={exportVideoOpen}
+            onOpenChange={setExportVideoOpen}
+            sounds={sounds}
+            onExport={async (opts) => {
+              await studioApi.exportVideo(activeSlideshow.id, opts);
+              toast.message("Encoding MP4 in background...");
+            }}
+          />
+
+          <IosFolderModal
+            open={iosFolderOpen}
+            onOpenChange={setIosFolderOpen}
+            onGenerate={async (body) => {
+              const res = await studioApi.generateIosFolder({
+                ...body,
+                productId: activeSlideshow.productId ?? undefined,
+              });
+              handleInsertGraphicAssetSlide(res.asset);
+            }}
+          />
+
+          <EditorialCardModal
+            open={editorialOpen}
+            onOpenChange={setEditorialOpen}
+            onGenerate={async (body) => {
+              const res = await studioApi.generateEditorialCard({
+                ...body,
+                productId: activeSlideshow.productId ?? undefined,
+              });
+              handleInsertGraphicAssetSlide(res.asset);
+            }}
+          />
+        </>
+      )}
+    </div>
+  );
+}

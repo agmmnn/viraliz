@@ -1,0 +1,491 @@
+@import "tailwindcss";
+@import "@ui-sdk/core/web.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer ui-sdk;
+
+@theme inline {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* ---- LIGHT MODE (Apple / Linear Tactile Porcelain) ---- */
+:root {
+  color-scheme: light;
+  --radius: 0.625rem;
+  --background: #f4f4f7;
+  --foreground: #111116;
+  --card: #ffffff;
+  --card-foreground: #111116;
+  --popover: #ffffff;
+  --popover-foreground: #111116;
+  --primary: #14141a;
+  --primary-foreground: #ffffff;
+  --secondary: #eaeaf0;
+  --secondary-foreground: #1c1c24;
+  --muted: #ececf1;
+  --muted-foreground: #5e5e6e;
+  --accent: #e6e6ed;
+  --accent-foreground: #111116;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --border: rgba(15, 15, 25, 0.09);
+  --input: rgba(15, 15, 25, 0.1);
+  --ring: rgba(15, 15, 25, 0.24);
+
+  --tint-subtle: rgba(15, 15, 25, 0.04);
+  --tint-hover: rgba(15, 15, 25, 0.075);
+  --tint-active: rgba(15, 15, 25, 0.11);
+  --ease-out-tactile: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* ---- DARK MODE (Apple / Linear Tactile Obsidian) ---- */
+.dark {
+  color-scheme: dark;
+  --background: #09090c;
+  --foreground: #f4f4f7;
+  --card: #111116;
+  --card-foreground: #f4f4f7;
+  --popover: #14141a;
+  --popover-foreground: #f4f4f7;
+  --primary: #f4f4f7;
+  --primary-foreground: #09090c;
+  --secondary: #191920;
+  --secondary-foreground: #e4e4ec;
+  --muted: #16161d;
+  --muted-foreground: #8b8b9b;
+  --accent: #1d1d26;
+  --accent-foreground: #f4f4f7;
+  --destructive: #e5484d;
+  --destructive-foreground: #ffffff;
+  --border: rgba(255, 255, 255, 0.08);
+  --input: rgba(255, 255, 255, 0.09);
+  --ring: rgba(255, 255, 255, 0.24);
+
+  --tint-subtle: rgba(255, 255, 255, 0.045);
+  --tint-hover: rgba(255, 255, 255, 0.075);
+  --tint-active: rgba(255, 255, 255, 0.12);
+}
+
+* {
+  border-color: var(--border);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  overflow: hidden;
+}
+
+/* Tactile Apple/Linear surfaces — zero expensive full-window backdrop-filter on static chrome */
+.surface-chrome {
+  background: linear-gradient(180deg, #fcfcfd 0%, #f3f3f7 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 1px 0 rgba(15, 15, 25, 0.07);
+}
+.dark .surface-chrome {
+  background: linear-gradient(180deg, #16161d 0%, #101015 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 1px 0 rgba(0, 0, 0, 0.65);
+}
+
+.surface-panel {
+  background: linear-gradient(180deg, #fafafc 0%, #f3f3f7 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+.dark .surface-panel {
+  background: linear-gradient(180deg, #111117 0%, #0c0c10 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+}
+
+.surface-card {
+  background: linear-gradient(180deg, #ffffff 0%, #fafafc 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 0 0 1px rgba(15, 15, 25, 0.08),
+    0 6px 20px -10px rgba(15, 15, 25, 0.14);
+}
+.dark .surface-card {
+  background: linear-gradient(180deg, rgba(26, 26, 35, 0.86) 0%, rgba(18, 18, 24, 0.92) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 1px rgba(255, 255, 255, 0.065),
+    0 8px 24px -10px rgba(0, 0, 0, 0.65);
+}
+
+.surface-well {
+  background: rgba(15, 15, 25, 0.045);
+  box-shadow:
+    inset 0 1px 2px rgba(15, 15, 25, 0.07),
+    0 0 0 1px rgba(15, 15, 25, 0.08);
+}
+.dark .surface-well {
+  background: rgba(8, 8, 11, 0.72);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(255, 255, 255, 0.065);
+}
+
+.stage-ambient {
+  background:
+    radial-gradient(640px circle at 50% 42%, rgba(99, 102, 241, 0.075), transparent 64%),
+    radial-gradient(460px circle at 52% 62%, rgba(163, 230, 53, 0.05), transparent 65%),
+    #ebebf0;
+}
+.dark .stage-ambient {
+  background:
+    radial-gradient(620px circle at 50% 42%, rgba(120, 119, 198, 0.11), transparent 62%),
+    radial-gradient(460px circle at 52% 62%, rgba(254, 240, 138, 0.045), transparent 65%),
+    #08080b;
+}
+
+.phone-bezel {
+  box-shadow:
+    0 0 0 1px rgba(15, 15, 25, 0.14),
+    0 24px 64px -16px rgba(15, 15, 25, 0.35),
+    0 10px 24px -10px rgba(15, 15, 25, 0.22);
+}
+.dark .phone-bezel {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 32px 90px -20px rgba(0, 0, 0, 0.9),
+    0 12px 32px -12px rgba(0, 0, 0, 0.75);
+}
+
+/* Performance: skip layout/paint work for offscreen library thumbnails */
+.perf-grid-item {
+  content-visibility: auto;
+  contain-intrinsic-size: 96px 148px;
+}
+
+.tactile-press {
+  transition:
+    transform 140ms var(--ease-out-tactile),
+    background-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.tactile-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Pointer-fine hover animations — never misfire on touch screens */
+@media (hover: hover) and (pointer: fine) {
+  .tactile-hover-scale {
+    transition: transform 150ms var(--ease-out-tactile), box-shadow 150ms ease;
+  }
+  .tactile-hover-scale:hover {
+    transform: scale(1.08);
+  }
+  .tactile-hover-lift {
+    transition: transform 150ms var(--ease-out-tactile), box-shadow 150ms ease;
+  }
+  .tactile-hover-lift:hover {
+    transform: scale(1.02);
+  }
+}
+
+/* Origin-aware Popover / Select entrance (scales from trigger, never from scale(0)) */
+.emil-popover {
+  transform-origin: var(--radix-select-content-transform-origin, top center);
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    transform 160ms var(--ease-out-tactile),
+    opacity 140ms ease-out;
+}
+@starting-style {
+  .emil-popover {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+/* Centered Modal entrance (scales smoothly from 0.96, never scale(0)) */
+.emil-dialog-overlay {
+  opacity: 1;
+  transition: opacity 180ms ease-out;
+}
+@starting-style {
+  .emil-dialog-overlay {
+    opacity: 0;
+  }
+}
+
+.emil-dialog {
+  transform-origin: center;
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+  transition:
+    transform 200ms var(--ease-out-tactile),
+    opacity 160ms ease-out;
+}
+@starting-style {
+  .emil-dialog {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.96);
+  }
+}
+
+/* Faster-spinning loader improves perceived performance */
+@keyframes emil-spin-snappy {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.animate-spin-snappy {
+  animation: emil-spin-snappy 650ms linear infinite;
+}
+
+/* @ui-sdk/react SegmentedControl & Tabs sliding indicator styling */
+.uisdk-segmented {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(15, 15, 25, 0.055);
+  box-shadow:
+    inset 0 1px 2px rgba(15, 15, 25, 0.07),
+    0 0 0 1px rgba(15, 15, 25, 0.07);
+}
+.dark .uisdk-segmented {
+  background: rgba(8, 8, 11, 0.78);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.uisdk-segmented-indicator {
+  position: absolute;
+  left: var(--segmented-control-indicator-left, 0px);
+  top: var(--segmented-control-indicator-top, 0px);
+  width: var(--segmented-control-indicator-width, 0px);
+  height: var(--segmented-control-indicator-height, 0px);
+  border-radius: 8px;
+  background: linear-gradient(180deg, #ffffff 0%, #f8f8fb 100%);
+  box-shadow:
+    0 1px 3px rgba(15, 15, 25, 0.12),
+    0 0 0 1px rgba(15, 15, 25, 0.06);
+  transition:
+    left 180ms var(--ease-out-tactile),
+    width 180ms var(--ease-out-tactile);
+  pointer-events: none;
+}
+.dark .uisdk-segmented-indicator {
+  background: linear-gradient(180deg, rgba(44, 44, 56, 0.95) 0%, rgba(30, 30, 39, 0.95) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.uisdk-segmented-item {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 14px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  border-radius: 8px;
+  cursor: pointer;
+  user-select: none;
+  transition: color 140ms ease;
+}
+
+.uisdk-segmented-item[data-checked],
+.uisdk-segmented-item[aria-checked="true"] {
+  color: var(--foreground);
+}
+
+.uisdk-tabs-list {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(15, 15, 25, 0.055);
+  box-shadow:
+    inset 0 1px 2px rgba(15, 15, 25, 0.07),
+    0 0 0 1px rgba(15, 15, 25, 0.07);
+}
+.dark .uisdk-tabs-list {
+  background: rgba(8, 8, 11, 0.78);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.uisdk-tabs-indicator {
+  position: absolute;
+  left: var(--active-tab-left, 0px);
+  top: var(--active-tab-top, 0px);
+  width: var(--active-tab-width, 0px);
+  height: var(--active-tab-height, 0px);
+  border-radius: 8px;
+  background: linear-gradient(180deg, #ffffff 0%, #f8f8fb 100%);
+  box-shadow:
+    0 1px 3px rgba(15, 15, 25, 0.12),
+    0 0 0 1px rgba(15, 15, 25, 0.06);
+  transition:
+    left 180ms var(--ease-out-tactile),
+    width 180ms var(--ease-out-tactile);
+  pointer-events: none;
+}
+.dark .uisdk-tabs-indicator {
+  background: linear-gradient(180deg, rgba(42, 42, 54, 0.95) 0%, rgba(28, 28, 37, 0.95) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.uisdk-tabs-tab {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  user-select: none;
+  transition: color 140ms ease;
+}
+
+.uisdk-tabs-tab[data-selected],
+.uisdk-tabs-tab[aria-selected="true"] {
+  color: var(--foreground);
+}
+
+.uisdk-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 40px;
+  height: 24px;
+  border-radius: 999px;
+  padding: 3px;
+  background: rgba(15, 15, 25, 0.16);
+  box-shadow: inset 0 1px 2px rgba(15, 15, 25, 0.2);
+  cursor: pointer;
+  transition: background-color 160ms var(--ease-out-tactile);
+}
+.dark .uisdk-switch {
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.uisdk-switch[data-checked],
+.uisdk-switch[aria-checked="true"] {
+  background: #10b981;
+}
+
+.uisdk-switch-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transform: translateX(0px);
+  transition: transform 160ms var(--ease-out-tactile);
+}
+
+.uisdk-switch[data-checked] .uisdk-switch-thumb,
+.uisdk-switch[aria-checked="true"] .uisdk-switch-thumb {
+  transform: translateX(16px);
+}
+
+@keyframes tiktok-disc-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-tiktok-disc {
+  animation: tiktok-disc-spin 5.5s linear infinite;
+}
+
+/* Native macOS Electron frameless titlebar drag & no-drag helpers */
+.electron-drag {
+  -webkit-app-region: drag;
+}
+.electron-no-drag,
+.electron-drag button,
+.electron-drag a,
+.electron-drag input,
+.electron-drag select,
+.electron-drag [role="radiogroup"],
+.electron-drag [role="radio"] {
+  -webkit-app-region: no-drag;
+}
+
+/* Respect reduced motion: remove spatial movement while preserving opacity/color cues */
+@media (prefers-reduced-motion: reduce) {
+  .tactile-press:active:not(:disabled),
+  .tactile-hover-scale:hover,
+  .tactile-hover-lift:hover {
+    transform: none;
+  }
+  .emil-popover,
+  .emil-dialog {
+    transform: translate(-50%, -50%) scale(1);
+    transition: opacity 150ms ease;
+  }
+  .emil-popover {
+    transform: none;
+  }
+  .uisdk-segmented-indicator,
+  .uisdk-tabs-indicator,
+  .uisdk-switch-thumb {
+    transition-duration: 0.01ms;
+  }
+  .animate-tiktok-disc {
+    animation: none;
+  }
+}

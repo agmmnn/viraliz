@@ -1,0 +1,23 @@
+{
+  "name": "@viraliz/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "viraliz": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@viraliz/ai": "workspace:*",
+    "@viraliz/core": "workspace:*",
+    "@viraliz/mcp": "workspace:*",
+    "@viraliz/prompts": "workspace:*",
+    "@viraliz/publishers": "workspace:*",
+    "@viraliz/renderer": "workspace:*",
+    "@viraliz/scrapers": "workspace:*",
+    "@viraliz/server": "workspace:*",
+    "commander": "^13.1.0",
+    "zod": "^3.24.2"
+  }
+}

@@ -1,0 +1,39 @@
+appId: dev.viraliz.studio
+productName: Viraliz
+copyright: Copyright © 2026 Viraliz Contributors
+directories:
+  output: release
+files:
+  - src/**/*
+  - assets/**/*
+  - package.json
+extraResources:
+  - from: dist/viraliz-daemon
+    to: viraliz-daemon
+  - from: ../studio/dist
+    to: studio-dist
+mac:
+  icon: assets/icon.png
+  category: public.app-category.video
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: entitlements.mac.plist
+  entitlementsInherit: entitlements.mac.plist
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+dmg:
+  title: Viraliz Studio
+  backgroundColor: "#09090c"
+  contents:
+    - x: 140
+      y: 180
+    - x: 400
+      y: 180
+      type: link
+      path: /Applications
+publish:
+  provider: github
+  releaseType: draft

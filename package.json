@@ -1,0 +1,39 @@
+{
+  "name": "viraliz",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Viraliz — Open-source, local-first agentic viral slideshow, micro-loop, and social publishing engine (73-tool MCP server, CLI, Playwright + FFmpeg beat-sync renderer).",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "bun run --filter '*' typecheck",
+    "test": "bun test",
+    "cli": "bun run apps/cli/src/index.ts",
+    "server": "bun run packages/server/src/index.ts",
+    "studio": "bun run apps/cli/src/index.ts studio",
+    "desktop": "bun run --filter '@viraliz/studio' build && bun run --filter '@viraliz/desktop' start",
+    "desktop:dmg": "bun run --filter '@viraliz/studio' build && bun run --filter '@viraliz/desktop' pack:mac",
+    "mcp": "bun run packages/mcp/src/stdio.ts",
+    "mcp:http": "bun run packages/mcp/src/http.ts"
+  },
+  "trustedDependencies": [
+    "electron"
+  ],
+  "overrides": {
+    "@types/node": "22.20.7"
+  },
+  "devDependencies": {
+    "@viraliz/ai": "workspace:*",
+    "@viraliz/core": "workspace:*",
+    "@viraliz/mcp": "workspace:*",
+    "@viraliz/prompts": "workspace:*",
+    "@viraliz/publishers": "workspace:*",
+    "@viraliz/renderer": "workspace:*",
+    "@viraliz/scrapers": "workspace:*",
+    "@viraliz/server": "workspace:*",
+    "@types/bun": "latest",
+    "typescript": "^5.8.2"
+  }
+}
