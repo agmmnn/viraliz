@@ -25,6 +25,7 @@ import { LibraryView } from "@/components/LibraryView";
 import { RightInspector } from "@/components/RightInspector";
 import { SettingsModal } from "@/components/SettingsModal";
 import {
+  CollageModal,
   EditorialCardModal,
   ExportVideoModal,
   IosFolderModal,
@@ -41,6 +42,7 @@ import type {
   Blueprint,
   CalendarEntry,
   ConnectedAccount,
+  DeckReviewReport,
   FontSpec,
   ImageOverlay,
   LintReport,
@@ -124,6 +126,8 @@ export function App() {
     "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai"
   >("codex-cli");
   const [lint, setLint] = React.useState<LintReport | null>(null);
+  const [deckReview, setDeckReview] = React.useState<DeckReviewReport | null>(null);
+  const [reviewingDeck, setReviewingDeck] = React.useState(false);
 
   const [sseConnected, setSseConnected] = React.useState(false);
   const [syncPulse, setSyncPulse] = React.useState(false);
@@ -138,6 +142,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [iosFolderOpen, setIosFolderOpen] = React.useState(false);
   const [editorialOpen, setEditorialOpen] = React.useState(false);
+  const [collageOpen, setCollageOpen] = React.useState(false);
 
   const saveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedFlashTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -305,6 +310,10 @@ export function App() {
     () => slideshows.find((s) => s.id === activeId) ?? null,
     [slideshows, activeId],
   );
+
+  React.useEffect(() => {
+    setDeckReview(null);
+  }, [activeSlideshow?.id]);
 
   // Clamp slide index when switching decks
   React.useEffect(() => {
@@ -629,6 +638,38 @@ export function App() {
       toast.message(`Generating AI photo for Slide ${slideIndex + 1}...`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "AI photo generation failed");
+    }
+  };
+
+  const handleGenerateHookVariants = async (blockId: string) => {
+    if (!activeSlideshow) return [];
+    const block = activeSlideshow.slides[slideIndex]?.texts.find((t) => t.id === blockId);
+    try {
+      const res = await studioApi.generateHookVariants(activeSlideshow.id, {
+        slideIndex,
+        currentText: block?.text,
+        voiceProfile,
+        provider: aiProvider,
+      });
+      if (res.variants.length === 0) toast.message("No hook variants returned");
+      return res.variants;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Hook generation failed");
+      return [];
+    }
+  };
+
+  const handleRunDeckReview = async () => {
+    if (!activeSlideshow) return;
+    setReviewingDeck(true);
+    try {
+      const report = await studioApi.reviewDeck(activeSlideshow.id, aiProvider);
+      setDeckReview(report);
+      toast.success(`Vision QA finished: ${report.cohesionScore}/100`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Vision QA failed");
+    } finally {
+      setReviewingDeck(false);
     }
   };
 
@@ -1041,6 +1082,14 @@ export function App() {
           {workspace === "editor" && activeSlideshow && (
             <ExportMenu
               onOpenExportHub={() => setExportHubOpen(true)}
+              onPolishDeck={async () => {
+                try {
+                  await studioApi.polishSlideshow(activeSlideshow.id);
+                  toast.message("Polishing deck (Auto-Layout + JPEGs + Beat-Sync MP4 + Pack)...");
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Polish failed");
+                }
+              }}
               onExportVideo={() => setExportVideoOpen(true)}
               onExportImages={async () => {
                 await studioApi.renderSlideshow(activeSlideshow.id, false);
@@ -1166,18 +1215,23 @@ export function App() {
               assets={assets}
               sounds={sounds}
               lint={lint}
+              deckReview={deckReview}
+              reviewingDeck={reviewingDeck}
               voiceProfile={voiceProfile}
               jobs={jobs}
               tab={inspectorTab}
               onTabChange={setInspectorTab}
               autoLayoutBusy={optimizing}
               onAutoLayout={handleAutoLayout}
+              onRunDeckReview={handleRunDeckReview}
+              onSelectSlide={setSlideIndex}
               onChangeVoiceProfile={setVoiceProfile}
               onSelectBlock={setSelectedBlockId}
               onSelectOverlay={setSelectedOverlayId}
               onUpdateSlide={updateCurrentSlide}
               onUpdateBlock={updateTextBlock}
               onRewriteBlock={handleRewriteBlock}
+              onGenerateHookVariants={handleGenerateHookVariants}
               onAddTextBlock={handleAddTextBlock}
               onDeleteTextBlock={handleDeleteTextBlock}
               onUpdateOverlay={handleUpdateOverlay}
@@ -1200,6 +1254,7 @@ export function App() {
               }}
               onOpenIosFolder={() => setIosFolderOpen(true)}
               onOpenEditorialCard={() => setEditorialOpen(true)}
+              onOpenCollage={() => setCollageOpen(true)}
             />
           </>
         ) : (
@@ -1346,6 +1401,19 @@ export function App() {
                 productId: activeSlideshow.productId ?? undefined,
               });
               handleInsertGraphicAssetSlide(res.asset);
+            }}
+          />
+
+          <CollageModal
+            open={collageOpen}
+            onOpenChange={setCollageOpen}
+            onGenerate={async (body) => {
+              await studioApi.generateCollageSlide(activeSlideshow.id, {
+                ...body,
+                insertAt: slideIndex + 1,
+                provider: aiProvider,
+              });
+              toast.message("Building flat-lay collage slide in background...");
             }}
           />
         </>

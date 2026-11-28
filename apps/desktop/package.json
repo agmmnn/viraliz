@@ -8,7 +8,7 @@
     "start": "bun run scripts/ensure-electron.mjs && electron .",
     "typecheck": "node --check src/main.cjs && node --check src/preload.cjs && node --check scripts/ensure-electron.mjs",
     "build:sidecar": "mkdir -p dist && bun build --compile ../../packages/server/src/index.ts --outfile dist/viraliz-daemon",
-    "pack:mac": "bun run build:sidecar && bunx electron-builder --mac dmg"
+    "pack:mac": "bun run --cwd ../studio build && bun run build:sidecar && bunx electron-builder --mac dmg"
   },
   "trustedDependencies": [
     "electron"

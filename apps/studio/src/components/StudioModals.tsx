@@ -1,4 +1,5 @@
 import {
+  DashboardSquare01Icon,
   Film01Icon,
   FolderLibraryIcon,
   Loading03Icon,
@@ -729,6 +730,97 @@ export function EditorialCardModal({
                 <Icon icon={NewsIcon} />
               )}
               Insert Editorial Slide
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function CollageModal({
+  open,
+  onOpenChange,
+  onGenerate,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  onGenerate: (body: { topic: string; itemCount: number; aesthetic?: string }) => Promise<void>;
+}) {
+  const [topic, setTopic] = React.useState("my everyday gym bag essentials");
+  const [itemCount, setItemCount] = React.useState(4);
+  const [aesthetic, setAesthetic] = React.useState("warm cream flat-lay aesthetic");
+  const [busy, setBusy] = React.useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!topic.trim()) return;
+    setBusy(true);
+    try {
+      await onGenerate({
+        topic: topic.trim(),
+        itemCount: Math.min(6, Math.max(2, itemCount)),
+        aesthetic: aesthetic.trim() || undefined,
+      });
+      onOpenChange(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Flat-Lay Collage Slide</DialogTitle>
+          <DialogDescription>
+            Plans a multi-object flat-lay collage, sources each piece from Pinterest, and places them as editable, draggable overlays.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={submit} className="mt-4 flex flex-col gap-3.5">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[13px] font-medium text-muted-foreground">Collage Topic</label>
+            <Input
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              placeholder="e.g. my 2026 study desk setup"
+              required
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[13px] font-medium text-muted-foreground">Pieces (2–6)</label>
+              <Input
+                type="number"
+                min={2}
+                max={6}
+                value={itemCount}
+                onChange={(e) => setItemCount(Number.parseInt(e.target.value, 10) || 4)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[13px] font-medium text-muted-foreground">Aesthetic Vibe</label>
+              <Input
+                value={aesthetic}
+                onChange={(e) => setAesthetic(e.target.value)}
+                placeholder="e.g. clean minimal cream"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy ? (
+                <Icon icon={Loading03Icon} className="animate-spin-snappy" />
+              ) : (
+                <Icon icon={DashboardSquare01Icon} />
+              )}
+              Build Collage Slide
             </Button>
           </div>
         </form>

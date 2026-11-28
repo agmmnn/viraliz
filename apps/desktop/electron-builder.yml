@@ -12,6 +12,8 @@ extraResources:
     to: viraliz-daemon
   - from: ../studio/dist
     to: studio-dist
+  - from: ../../packages/renderer/assets/fonts
+    to: fonts
 mac:
   icon: assets/icon.png
   category: public.app-category.video

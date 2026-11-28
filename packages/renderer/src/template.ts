@@ -57,7 +57,9 @@ export const PLATFORM_SAFE_ZONES: Record<PlatformProfile, PlatformSafeZone> = {
   },
 };
 
-export const BUNDLED_FONTS_DIR = join(import.meta.dir, "..", "assets", "fonts");
+export const BUNDLED_FONTS_DIR = process.env.VIRALIZ_FONTS_DIR
+  ? process.env.VIRALIZ_FONTS_DIR
+  : join(import.meta.dir, "..", "assets", "fonts");
 const localFontDataUrlCache = new Map<string, string | null>();
 
 function loadBundledFontDataUrl(filename: string): string | null {

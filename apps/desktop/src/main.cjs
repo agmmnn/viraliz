@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, ipcMain, nativeImage } = require("electron");
+const { app, BrowserWindow, Menu, shell, ipcMain, nativeImage, nativeTheme } = require("electron");
 const { spawn } = require("node:child_process");
 const { existsSync, readFileSync, statSync } = require("node:fs");
 const { homedir } = require("node:os");
@@ -91,6 +91,7 @@ async function startDaemonSidecar() {
         ...process.env,
         VIRALIZ_PORT: String(port),
         VIRALIZ_STATIC_DIR: join(process.resourcesPath || "", "studio-dist"),
+        VIRALIZ_FONTS_DIR: join(process.resourcesPath || "", "fonts"),
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -260,7 +261,7 @@ async function createMainWindow(url) {
     height: 920,
     minWidth: 1160,
     minHeight: 720,
-    backgroundColor: "#09090c",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#09090c" : "#f4f4f7",
     title: "Viraliz Studio",
     icon: appIcon,
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",

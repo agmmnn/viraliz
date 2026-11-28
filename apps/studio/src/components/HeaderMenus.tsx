@@ -353,11 +353,13 @@ export function ExportMenu({
   onExportImages,
   onExportPublishPack,
   onOpenExportHub,
+  onPolishDeck,
 }: {
   onExportVideo: () => void;
   onExportImages: () => void;
   onExportPublishPack: () => void;
   onOpenExportHub: () => void;
+  onPolishDeck: () => void;
 }) {
   const [open, setOpen] = React.useState(false);
   const close = React.useCallback(() => setOpen(false), []);
@@ -371,7 +373,7 @@ export function ExportMenu({
       open={open}
       onClose={close}
       align="end"
-      className="w-[300px]"
+      className="w-[310px]"
       trigger={
         <Button size="sm" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
           Export
@@ -385,6 +387,12 @@ export function ExportMenu({
         hint="Instant camera-roll transfer over local Wi-Fi"
         shortcut={IS_MAC ? "⇧⌘E" : "Ctrl+Shift+E"}
         onSelect={pick(onOpenExportHub)}
+      />
+      <MenuItem
+        icon={SparklesIcon}
+        label="1-Click Polish & Bundle"
+        hint="Auto-Layout + 1080×1920 JPEGs + Beat-Sync MP4 + Pack"
+        onSelect={pick(onPolishDeck)}
       />
       <div className="my-1 border-t border-border" />
       <MenuItem

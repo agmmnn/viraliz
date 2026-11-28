@@ -306,3 +306,27 @@ export interface MobileShareResult {
   hasVideo: boolean;
   files: Array<{ name: string; path: string; kind: "slide" | "video" }>;
 }
+
+export interface DeckReviewReport {
+  cohesionScore: number;
+  passed: boolean;
+  weakestSlideIndex: number | null;
+  summary: string;
+  slideFindings: Array<{
+    slideIndex: number;
+    score: number;
+    issues: string[];
+    recommendedAction:
+      | "none"
+      | "repick-photo"
+      | "adjust-placement"
+      | "increase-scrim"
+      | "rewrite-copy";
+  }>;
+}
+
+export interface HookVariant {
+  formula: string;
+  text: string;
+  why: string;
+}

@@ -77,6 +77,8 @@ export const LibraryView = React.memo(function LibraryView({
   const audioRef = React.useRef<HTMLAudioElement | null>(null);
   const [analyzingSoundId, setAnalyzingSoundId] = React.useState<string | null>(null);
   const [beatResult, setBeatResult] = React.useState<BeatAnalysisResult | null>(null);
+  const [soundImportUrl, setSoundImportUrl] = React.useState("");
+  const [importingSound, setImportingSound] = React.useState(false);
 
   React.useEffect(() => {
     return () => {
@@ -152,6 +154,21 @@ export const LibraryView = React.memo(function LibraryView({
       toast.error(err instanceof Error ? err.message : "Beat analysis failed");
     } finally {
       setAnalyzingSoundId(null);
+    }
+  };
+
+  const handleImportSoundUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!soundImportUrl.trim()) return;
+    setImportingSound(true);
+    try {
+      await studioApi.importSoundFromUrl(soundImportUrl.trim());
+      toast.message("Extracting TikTok audio & detecting BPM in background...");
+      setSoundImportUrl("");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Sound import failed");
+    } finally {
+      setImportingSound(false);
     }
   };
 
@@ -423,6 +440,39 @@ export const LibraryView = React.memo(function LibraryView({
         {/* ---- SOUNDS & VISUAL BEAT-SYNC TIMELINE ---- */}
         {section === "sounds" && (
           <div className="flex flex-col gap-5">
+            {/* Direct TikTok Sound Extractor */}
+            <form
+              onSubmit={handleImportSoundUrl}
+              className="surface-card flex flex-col gap-4 rounded-2xl p-6"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex size-10 items-center justify-center rounded-xl bg-[var(--tint-hover)] text-foreground">
+                  <Icon icon={MusicNote03Icon} className="size-5" />
+                </div>
+                <div>
+                  <h2 className="text-[15px] font-semibold">Import Trending Sound from TikTok Link</h2>
+                  <p className="text-sm text-muted-foreground">
+                    Paste any TikTok video or photo link. Viraliz extracts the MP3 locally and detects BPM downbeats automatically.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <Input
+                  value={soundImportUrl}
+                  onChange={(e) => setSoundImportUrl(e.target.value)}
+                  placeholder="https://www.tiktok.com/@creator/video/... or vm.tiktok.com/..."
+                  required
+                />
+                <Button type="submit" disabled={importingSound} className="shrink-0">
+                  <Icon
+                    icon={importingSound ? Loading03Icon : MusicNote03Icon}
+                    className={importingSound ? "animate-spin-snappy" : undefined}
+                  />
+                  Import Sound
+                </Button>
+              </div>
+            </form>
+
             {/* Visual Beat-Sync Timeline Card */}
             {beatResult && (
               <div className="surface-card flex flex-col gap-4 rounded-2xl p-6">

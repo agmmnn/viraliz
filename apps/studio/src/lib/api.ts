@@ -5,7 +5,9 @@ import type {
   Blueprint,
   CalendarEntry,
   ConnectedAccount,
+  DeckReviewReport,
   FontSpec,
+  HookVariant,
   LintReport,
   MobileShareResult,
   Persona,
@@ -219,6 +221,59 @@ export const studioApi = {
     apiFetch<MobileShareResult>(`/api/slideshows/${encodeURIComponent(id)}/mobile-share`, {
       method: "POST",
       body: JSON.stringify({}),
+    }),
+
+  polishSlideshow: (id: string) =>
+    apiFetch<BackgroundJob>(`/api/slideshows/${encodeURIComponent(id)}/polish`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+
+  reviewDeck: (
+    id: string,
+    provider?: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai",
+  ) =>
+    apiFetch<DeckReviewReport>(`/api/slideshows/${encodeURIComponent(id)}/review`, {
+      method: "POST",
+      body: JSON.stringify({ provider }),
+    }),
+
+  generateHookVariants: (
+    id: string,
+    body: {
+      slideIndex?: number;
+      currentText?: string;
+      voiceProfile?: VoiceProfile;
+      provider?: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai";
+    },
+  ) =>
+    apiFetch<{ variants: HookVariant[] }>(
+      `/api/slideshows/${encodeURIComponent(id)}/hook-variants`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    ),
+
+  generateCollageSlide: (
+    id: string,
+    body: {
+      topic: string;
+      itemCount?: number;
+      aesthetic?: string;
+      insertAt?: number;
+      provider?: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai";
+    },
+  ) =>
+    apiFetch<BackgroundJob>(`/api/slideshows/${encodeURIComponent(id)}/collage`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  importSoundFromUrl: (url: string, niche?: string) =>
+    apiFetch<BackgroundJob>("/api/sounds/import-url", {
+      method: "POST",
+      body: JSON.stringify({ url, niche }),
     }),
 
   uploadAsset: (body: {

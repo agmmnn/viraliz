@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import {
+  buildCollageSlide,
   detectLocalProviders,
   exploreAndLearnNiche,
   extractJsonObject,
@@ -18,6 +19,7 @@ import {
   generateSlideshowDraft,
   onboardProductFromUrl,
   polishSlideshow,
+  reviewRenderedDeck,
   runTextCompletion,
 } from "@viraliz/ai";
 import {
@@ -49,6 +51,7 @@ import {
   type AuthService,
   checkAuthStatus,
   downloadImageToLibrary,
+  extractTikTokAudio,
   importAuthFromCdp,
   interactiveSignIn,
   searchPinterest,
@@ -509,6 +512,41 @@ export async function startViralizServer(options?: {
 
       if (path === "/api/sounds" && method === "GET") {
         sendJson(res, 200, store.listSounds());
+        return;
+      }
+      if (path === "/api/sounds/import-url" && method === "POST") {
+        const body = await readJsonBody<{ url?: string; niche?: string }>(req);
+        const targetUrl = body.url?.trim();
+        if (!targetUrl) return sendJson(res, 400, { error: "url is required" });
+        const job = jobs.enqueue(
+          "sound.import",
+          `Importing TikTok sound`,
+          async (report) => {
+            report(25, "Extracting audio track from TikTok post...");
+            const extracted = await extractTikTokAudio(store, targetUrl);
+            let bpm: number | null = null;
+            if (extracted.music.localPath) {
+              report(70, "Analyzing musical beats & BPM via FFmpeg...");
+              try {
+                const beats = await analyzeAudioBeats(extracted.music.localPath);
+                bpm = beats.estimatedBpm;
+              } catch {}
+            }
+            const saved = store.saveSound({
+              musicId: extracted.music.id,
+              title: extracted.music.title,
+              author: extracted.music.author,
+              niche: body.niche?.trim() || "general",
+              bpm,
+              durationSec: extracted.music.durationSec,
+              pageUrl: extracted.music.pageUrl,
+              localPath: extracted.music.localPath,
+              sourcePostUrl: targetUrl,
+            });
+            return { sound: saved };
+          },
+        );
+        sendJson(res, 202, job);
         return;
       }
       const soundBeatsMatch = /^\/api\/sounds\/([^/]+)\/beats$/.exec(path);
@@ -1035,6 +1073,104 @@ export async function startViralizServer(options?: {
             exportDir: store.paths.exportDir(shw.id),
           });
           sendJson(res, 200, share);
+          return;
+        }
+
+        if (action === "review" && method === "POST") {
+          const shw = store.getSlideshow(id);
+          if (!shw) return sendJson(res, 404, { error: "Slideshow not found" });
+          const body = await readJsonBody<{
+            provider?: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai";
+          }>(req);
+          const report = await reviewRenderedDeck(store, id, {
+            provider: body.provider,
+          });
+          sendJson(res, 200, report);
+          return;
+        }
+
+        if (action === "hook-variants" && method === "POST") {
+          const shw = store.getSlideshow(id);
+          if (!shw) return sendJson(res, 404, { error: "Slideshow not found" });
+          const body = await readJsonBody<{
+            slideIndex?: number;
+            currentText?: string;
+            voiceProfile?: string;
+            provider?: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai";
+          }>(req);
+          const idx = Math.max(0, Math.min(shw.slides.length - 1, body.slideIndex ?? 0));
+          const current =
+            body.currentText?.trim() ||
+            shw.slides[idx]?.texts.map((t) => t.text).join(" ").trim() ||
+            shw.title;
+          const settings = store.getSettings();
+          const formulas = VIRAL_HOOK_FORMULAS.slice(0, 6)
+            .map((f) => `- ${f.name}: ${f.pattern} (e.g. "${f.example}")`)
+            .join("\n");
+          const raw = await runTextCompletion({
+            provider: body.provider ?? settings.aiProvider,
+            model: settings.aiModel,
+            localOpenAiUrl: settings.localOpenAiUrl,
+            localOpenAiModel: settings.localOpenAiModel,
+            system:
+              'You generate 3 distinct viral TikTok A/B hook variants in strict JSON: {"variants":[{"formula":"...","text":"...","why":"..."}]}. Sound 100% like a real human creator. Zero em-dashes, zero AI clichés ("unlock", "elevate", "game-changer", "secret"). Keep each hook under 14 words.',
+            prompt: `Deck title: ${shw.title}\nVoice: ${body.voiceProfile ?? "genz-casual"}\nCurrent slide #${idx + 1} text: "${current}"\n\nProven viral hook patterns:\n${formulas}\n\nGenerate 3 genuinely different hook angles as strict JSON.`,
+          });
+          const parsed = extractJsonObject<{
+            variants?: Array<{ formula?: string; text?: string; why?: string }>;
+          }>(raw);
+          const variants = (parsed.variants ?? [])
+            .filter((v) => typeof v?.text === "string" && v.text.trim().length > 0)
+            .slice(0, 4)
+            .map((v, i) => ({
+              formula: v.formula?.trim() || `Angle ${i + 1}`,
+              text: v.text!.trim(),
+              why: v.why?.trim() || "",
+            }));
+          sendJson(res, 200, { variants });
+          return;
+        }
+
+        if (action === "collage" && method === "POST") {
+          const shw = store.getSlideshow(id);
+          if (!shw) return sendJson(res, 404, { error: "Slideshow not found" });
+          const body = await readJsonBody<{
+            topic: string;
+            itemCount?: number;
+            aesthetic?: string;
+            insertAt?: number;
+            provider?: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai";
+          }>(req);
+          if (!body.topic?.trim()) return sendJson(res, 400, { error: "topic is required" });
+          const job = jobs.enqueue(
+            "slide.collage",
+            `Collage "${body.topic.slice(0, 32)}"`,
+            async (report) => {
+              report(25, "Planning flat-lay collage & fetching Pinterest pieces...");
+              const built = await buildCollageSlide(store, {
+                topic: body.topic.trim(),
+                itemCount: body.itemCount ?? 4,
+                aesthetic: body.aesthetic?.trim() || undefined,
+                fetchPieces: true,
+                provider: body.provider,
+              });
+              report(88, "Inserting editable collage slide into deck...");
+              const latest = store.getSlideshow(id);
+              if (latest) {
+                const insertIdx =
+                  typeof body.insertAt === "number"
+                    ? Math.max(0, Math.min(latest.slides.length, body.insertAt))
+                    : latest.slides.length;
+                const nextSlides = [...latest.slides];
+                nextSlides.splice(insertIdx, 0, built.slide);
+                const updated = store.updateSlideshow(id, { slides: nextSlides });
+                store.emitChange("asset.updated");
+                return { slide: built.slide, slideshow: updated, slideIndex: insertIdx };
+              }
+              return { slide: built.slide };
+            },
+          );
+          sendJson(res, 202, job);
           return;
         }
       }

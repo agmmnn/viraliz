@@ -2,7 +2,9 @@ import {
   Add01Icon,
   Alert02Icon,
   CheckmarkCircle02Icon,
+  DashboardSquare01Icon,
   Delete02Icon,
+  EyeIcon,
   FolderLibraryIcon,
   Image01Icon,
   Loading03Icon,
@@ -38,7 +40,9 @@ import { studioApi } from "@/lib/api";
 import type {
   Asset,
   BackgroundJob,
+  DeckReviewReport,
   FontSpec,
+  HookVariant,
   ImageOverlay,
   LintReport,
   SavedSound,
@@ -60,18 +64,23 @@ interface RightInspectorProps {
   assets: Asset[];
   sounds: SavedSound[];
   lint: LintReport | null;
+  deckReview: DeckReviewReport | null;
+  reviewingDeck: boolean;
   voiceProfile: VoiceProfile;
   jobs: BackgroundJob[];
   tab: "text" | "media" | "deck";
   onTabChange: (tab: "text" | "media" | "deck") => void;
   autoLayoutBusy: boolean;
   onAutoLayout: () => void;
+  onRunDeckReview: () => Promise<void>;
+  onSelectSlide: (idx: number) => void;
   onChangeVoiceProfile: (v: VoiceProfile) => void;
   onSelectBlock: (id: string | null) => void;
   onSelectOverlay: (id: string | null) => void;
   onUpdateSlide: (patch: Partial<Slide>) => void;
   onUpdateBlock: (blockId: string, patch: Partial<TextBlock>) => void;
   onRewriteBlock: (blockId: string, mode: "sharper" | "shorter" | "casual") => Promise<void>;
+  onGenerateHookVariants: (blockId: string) => Promise<HookVariant[]>;
   onAddTextBlock: () => void;
   onDeleteTextBlock: (blockId: string) => void;
   onUpdateOverlay: (overlayId: string, patch: Partial<ImageOverlay>) => void;
@@ -84,6 +93,7 @@ interface RightInspectorProps {
   onFillImages: () => void;
   onOpenIosFolder: () => void;
   onOpenEditorialCard: () => void;
+  onOpenCollage: () => void;
 }
 
 const TEXT_STYLES: Array<{ id: TextStyle; label: string }> = [
@@ -204,18 +214,23 @@ export const RightInspector = React.memo(function RightInspector({
   assets,
   sounds,
   lint,
+  deckReview,
+  reviewingDeck,
   voiceProfile,
   jobs,
   tab,
   onTabChange,
   autoLayoutBusy,
   onAutoLayout,
+  onRunDeckReview,
+  onSelectSlide,
   onChangeVoiceProfile,
   onSelectBlock,
   onSelectOverlay,
   onUpdateSlide,
   onUpdateBlock,
   onRewriteBlock,
+  onGenerateHookVariants,
   onAddTextBlock,
   onDeleteTextBlock,
   onUpdateOverlay,
@@ -228,6 +243,7 @@ export const RightInspector = React.memo(function RightInspector({
   onFillImages,
   onOpenIosFolder,
   onOpenEditorialCard,
+  onOpenCollage,
 }: RightInspectorProps) {
   const slide = slideshow.slides[slideIndex];
   const fontOptions = fonts.length > 0 ? fonts : FALLBACK_FONTS;
@@ -241,11 +257,17 @@ export const RightInspector = React.memo(function RightInspector({
   const [searchingPins, setSearchingPins] = React.useState(false);
   const [downloadingPinId, setDownloadingPinId] = React.useState<string | null>(null);
   const [rewritingMode, setRewritingMode] = React.useState<string | null>(null);
+  const [hookVariants, setHookVariants] = React.useState<HookVariant[]>([]);
+  const [loadingHooks, setLoadingHooks] = React.useState(false);
   const [uploadingPhoto, setUploadingPhoto] = React.useState(false);
   const [uploadingOverlay, setUploadingOverlay] = React.useState(false);
   const [generatingImg, setGeneratingImg] = React.useState(false);
   const bgFileInputRef = React.useRef<HTMLInputElement>(null);
   const overlayFileInputRef = React.useRef<HTMLInputElement>(null);
+
+  React.useEffect(() => {
+    setHookVariants([]);
+  }, [slideshow.id, slideIndex, activeBlock?.id]);
 
   const handleRewrite = async (mode: "sharper" | "shorter" | "casual") => {
     if (!activeBlock || !activeBlock.text.trim()) return;
@@ -254,6 +276,17 @@ export const RightInspector = React.memo(function RightInspector({
       await onRewriteBlock(activeBlock.id, mode);
     } finally {
       setRewritingMode(null);
+    }
+  };
+
+  const handleLoadHooks = async () => {
+    if (!activeBlock) return;
+    setLoadingHooks(true);
+    try {
+      const variants = await onGenerateHookVariants(activeBlock.id);
+      setHookVariants(variants);
+    } finally {
+      setLoadingHooks(false);
     }
   };
 
@@ -402,7 +435,7 @@ export const RightInspector = React.memo(function RightInspector({
                     <button
                       key={opt.id}
                       type="button"
-                      disabled={Boolean(rewritingMode) || !activeBlock.text.trim()}
+                      disabled={Boolean(rewritingMode) || loadingHooks || !activeBlock.text.trim()}
                       onClick={() => void handleRewrite(opt.id)}
                       className="tactile-press inline-flex cursor-pointer items-center gap-1 rounded-md bg-[var(--tint-subtle)] px-2 py-1 text-[11px] font-medium text-foreground hover:bg-[var(--tint-hover)] disabled:opacity-45"
                     >
@@ -413,7 +446,51 @@ export const RightInspector = React.memo(function RightInspector({
                       {opt.label}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    disabled={Boolean(rewritingMode) || loadingHooks}
+                    onClick={() => void handleLoadHooks()}
+                    className="tactile-press inline-flex cursor-pointer items-center gap-1 rounded-md bg-sky-500/12 px-2 py-1 text-[11px] font-medium text-sky-700 hover:bg-sky-500/20 disabled:opacity-45 dark:text-sky-300"
+                  >
+                    <Icon
+                      icon={loadingHooks ? Loading03Icon : MagicWand01Icon}
+                      className={cn("size-3", loadingHooks && "animate-spin-snappy")}
+                    />
+                    3 Hooks
+                  </button>
                 </div>
+                {hookVariants.length > 0 && (
+                  <div className="surface-well flex flex-col gap-1.5 rounded-xl p-2">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        A/B Hook Variants (click to apply)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setHookVariants([])}
+                        className="cursor-pointer text-[11px] text-muted-foreground hover:text-foreground"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                    {hookVariants.map((hv, idx) => (
+                      <button
+                        key={`${hv.formula}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          onUpdateBlock(activeBlock.id, { text: hv.text });
+                          setHookVariants([]);
+                        }}
+                        className="tactile-press flex cursor-pointer flex-col gap-0.5 rounded-lg bg-background/70 px-2.5 py-2 text-left ring-1 ring-border hover:ring-sky-400/70"
+                      >
+                        <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400">
+                          {hv.formula}
+                        </span>
+                        <span className="text-xs font-medium text-foreground">{hv.text}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-col gap-2">
@@ -854,6 +931,10 @@ export const RightInspector = React.memo(function RightInspector({
                 Editorial Card
               </Button>
             </div>
+            <Button variant="secondary" size="sm" onClick={onOpenCollage}>
+              <Icon icon={DashboardSquare01Icon} />
+              Flat-Lay Collage Slide
+            </Button>
             <Button variant="outline" size="sm" onClick={onFillImages}>
               <Icon icon={MagicWand01Icon} />
               Auto-Fill All Slides (Pinterest + Vision)
@@ -1063,6 +1144,60 @@ export const RightInspector = React.memo(function RightInspector({
               </Select>
             </div>
           )}
+
+          <Separator />
+
+          {/* Whole-Deck Vision AI QA (LastLook) */}
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Vision AI Deck QA
+              </span>
+              {deckReview && (
+                <Badge variant={deckReview.passed ? "success" : "warning"}>
+                  {deckReview.cohesionScore}/100
+                </Badge>
+              )}
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={reviewingDeck}
+              onClick={() => void onRunDeckReview()}
+            >
+              <Icon
+                icon={reviewingDeck ? Loading03Icon : EyeIcon}
+                className={cn(reviewingDeck && "animate-spin-snappy")}
+              />
+              {reviewingDeck ? "Inspecting slides with Vision AI…" : "Run LastLook Vision QA"}
+            </Button>
+            {deckReview && (
+              <div className="surface-well flex flex-col gap-2 rounded-xl p-3">
+                <p className="text-xs leading-relaxed text-foreground">{deckReview.summary}</p>
+                {deckReview.slideFindings
+                  .filter((f) => f.issues.length > 0 || f.recommendedAction !== "none")
+                  .slice(0, 5)
+                  .map((f) => (
+                    <button
+                      key={f.slideIndex}
+                      type="button"
+                      onClick={() => onSelectSlide(f.slideIndex)}
+                      className="tactile-press flex cursor-pointer flex-col gap-0.5 rounded-lg bg-background/70 px-2.5 py-2 text-left ring-1 ring-border hover:ring-sky-400/70"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold">Slide {f.slideIndex + 1}</span>
+                        <Badge variant="secondary" className="text-[10px]">
+                          {f.recommendedAction !== "none" ? f.recommendedAction : `${f.score}/100`}
+                        </Badge>
+                      </div>
+                      {f.issues[0] && (
+                        <span className="text-xs text-muted-foreground">{f.issues[0]}</span>
+                      )}
+                    </button>
+                  ))}
+              </div>
+            )}
+          </div>
 
           <Separator />
 
