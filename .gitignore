@@ -13,3 +13,6 @@ release/
 *.dmg
 *.blockmap
 tmp/
+.agents
+.claude
+skills-lock.json

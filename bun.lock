@@ -172,6 +172,7 @@
   },
   "trustedDependencies": [
     "electron",
+    "ffmpeg-static",
   ],
   "overrides": {
     "@types/node": "22.20.7",
