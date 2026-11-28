@@ -1,6 +1,6 @@
 const { app, BrowserWindow, Menu, shell, ipcMain, nativeImage } = require("electron");
 const { spawn } = require("node:child_process");
-const { existsSync, readFileSync } = require("node:fs");
+const { existsSync, readFileSync, statSync } = require("node:fs");
 const { homedir } = require("node:os");
 const { join, resolve } = require("node:path");
 
@@ -18,11 +18,11 @@ async function pingHealth(baseUrl, timeoutMs = 1200) {
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(`${baseUrl}/api/health`, { signal: ctrl.signal });
-    if (!res.ok) return false;
+    if (!res.ok) return null;
     const json = await res.json();
-    return Boolean(json && json.ok && json.name === "viraliz");
+    return json && json.ok && json.name === "viraliz" ? json : null;
   } catch {
-    return false;
+    return null;
   } finally {
     clearTimeout(timer);
   }
@@ -34,9 +34,29 @@ async function detectExistingDaemon() {
   try {
     const raw = JSON.parse(readFileSync(mcpPath, "utf8"));
     const studioUrl = raw.studioUrl || (raw.port ? `http://127.0.0.1:${raw.port}` : null);
-    if (studioUrl && (await pingHealth(studioUrl))) {
-      return studioUrl;
+    if (!studioUrl) return null;
+    const health = await pingHealth(studioUrl);
+    if (!health) return null;
+
+    // In dev mode, if packages/server/src/index.ts was updated after the running daemon booted,
+    // restart the stale daemon automatically so new API routes are always live.
+    if (!app.isPackaged) {
+      const serverEntry = resolve(__dirname, "../../../packages/server/src/index.ts");
+      if (existsSync(serverEntry)) {
+        const diskMtime = statSync(serverEntry).mtimeMs;
+        const runningMtime = typeof health.serverFileMtime === "number" ? health.serverFileMtime : 0;
+        if (Math.abs(diskMtime - runningMtime) > 1000) {
+          if (typeof health.pid === "number" && health.pid > 1) {
+            try {
+              process.kill(health.pid, "SIGTERM");
+              await new Promise((r) => setTimeout(r, 400));
+            } catch {}
+          }
+          return null;
+        }
+      }
     }
+    return studioUrl;
   } catch {}
   return null;
 }
@@ -127,6 +147,12 @@ function buildAppMenu() {
             submenu: [
               { role: "about" },
               { type: "separator" },
+              {
+                label: "Settings & Integrations...",
+                accelerator: "CmdOrCtrl+,",
+                click: () => sendMenuAction("open-settings"),
+              },
+              { type: "separator" },
               { role: "services" },
               { type: "separator" },
               { role: "hide" },
@@ -150,6 +176,11 @@ function buildAppMenu() {
           label: "Export MP4 Video...",
           accelerator: "CmdOrCtrl+E",
           click: () => sendMenuAction("export-video"),
+        },
+        {
+          label: "Send to Phone (Wi-Fi QR)...",
+          accelerator: "Shift+CmdOrCtrl+E",
+          click: () => sendMenuAction("open-export-hub"),
         },
         { type: "separator" },
         {
@@ -308,3 +339,19 @@ ipcMain.handle("viraliz:get-info", () => ({
   studioUrl: activeStudioUrl,
   version: app.getVersion(),
 }));
+
+ipcMain.handle("viraliz:reveal-in-finder", (_event, targetPath) => {
+  if (typeof targetPath !== "string" || !targetPath.trim()) {
+    return { ok: false, error: "Invalid path" };
+  }
+  const dataDir = resolve(process.env.VIRALIZ_DATA_DIR || join(homedir(), ".viraliz"));
+  const resolved = resolve(targetPath);
+  if (!resolved.startsWith(`${dataDir}/`) && resolved !== dataDir) {
+    return { ok: false, error: "Path outside Viraliz data directory" };
+  }
+  if (!existsSync(resolved)) {
+    return { ok: false, error: "File or folder does not exist yet" };
+  }
+  shell.showItemInFolder(resolved);
+  return { ok: true };
+});

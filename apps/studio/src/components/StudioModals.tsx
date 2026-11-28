@@ -49,6 +49,7 @@ export function NewDeckModal({
   onCreateBlank,
   onGenerateAi,
   onGenerateMicroLoop,
+  onGenerateBatch,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -73,14 +74,22 @@ export function NewDeckModal({
     slideCount: number;
     provider: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai";
   }) => Promise<void>;
+  onGenerateBatch: (body: {
+    topic: string;
+    count: number;
+    slideCount: number;
+    productId?: string;
+    provider: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai";
+  }) => Promise<void>;
 }) {
-  const [mode, setMode] = React.useState<"micro-loop" | "slideshow" | "blank">("micro-loop");
+  const [mode, setMode] = React.useState<"micro-loop" | "slideshow" | "batch" | "blank">("micro-loop");
   const [topic, setTopic] = React.useState("");
   const [productId, setProductId] = React.useState<string>("__none__");
   const [personaId, setPersonaId] = React.useState<string>("__none__");
   const [voiceProfile, setVoiceProfile] = React.useState<VoiceProfile>("genz-casual");
   const [hookFormulaId, setHookFormulaId] = React.useState<string>("category-mashup");
   const [slideCount, setSlideCount] = React.useState<number>(1);
+  const [batchCount, setBatchCount] = React.useState<number>(3);
   const [submitting, setSubmitting] = React.useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -96,6 +105,14 @@ export function NewDeckModal({
           topic: topic.trim(),
           productId: pid,
           slideCount: Math.max(4, slideCount),
+          provider: aiProvider,
+        });
+      } else if (mode === "batch") {
+        await onGenerateBatch({
+          topic: topic.trim(),
+          count: Math.min(6, Math.max(2, batchCount)),
+          slideCount: Math.max(4, slideCount),
+          productId: pid,
           provider: aiProvider,
         });
       } else {
@@ -122,7 +139,7 @@ export function NewDeckModal({
         <DialogHeader>
           <DialogTitle>New Viral Deck</DialogTitle>
           <DialogDescription>
-            Start from a proven 6–10s viral micro-loop, a multi-slide Photo Mode draft, or a blank canvas.
+            Generate a single micro-loop, a multi-slide Photo Mode deck, a weekly batch of 3–6 viral angles, or a blank canvas.
           </DialogDescription>
         </DialogHeader>
 
@@ -130,7 +147,7 @@ export function NewDeckModal({
           <SegmentedControl
             value={mode}
             onValueChange={(v) => {
-              if (v === "micro-loop" || v === "slideshow" || v === "blank") {
+              if (v === "micro-loop" || v === "slideshow" || v === "batch" || v === "blank") {
                 setMode(v);
                 setSlideCount(v === "micro-loop" ? 1 : 6);
               }
@@ -142,7 +159,10 @@ export function NewDeckModal({
               Micro-Loop
             </SegmentedControlItem>
             <SegmentedControlItem value="slideshow" className="uisdk-segmented-item flex-1">
-              AI Slideshow
+              Slideshow
+            </SegmentedControlItem>
+            <SegmentedControlItem value="batch" className="uisdk-segmented-item flex-1">
+              Batch
             </SegmentedControlItem>
             <SegmentedControlItem value="blank" className="uisdk-segmented-item flex-1">
               Blank
@@ -159,13 +179,15 @@ export function NewDeckModal({
               placeholder={
                 mode === "micro-loop"
                   ? "e.g. turning saved workout clips into an editable gym split"
-                  : "e.g. 5 study habits that actually saved my GPA"
+                  : mode === "batch"
+                    ? "e.g. gym routines, macro tracking, and recovery habits for busy lifters"
+                    : "e.g. 5 study habits that actually saved my GPA"
               }
               required
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className={mode === "batch" ? "grid grid-cols-3 gap-3" : "grid grid-cols-2 gap-3"}>
             <div className="flex flex-col gap-1.5">
               <label className="text-[13px] font-medium text-muted-foreground">Product</label>
               <Select value={productId} onValueChange={setProductId}>
@@ -184,6 +206,19 @@ export function NewDeckModal({
                 </SelectContent>
               </Select>
             </div>
+
+            {mode === "batch" && (
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[13px] font-medium text-muted-foreground">Decks</label>
+                <Input
+                  type="number"
+                  min={2}
+                  max={6}
+                  value={batchCount}
+                  onChange={(e) => setBatchCount(Number.parseInt(e.target.value, 10) || 3)}
+                />
+              </div>
+            )}
 
             {mode !== "blank" && (
               <div className="flex flex-col gap-1.5">

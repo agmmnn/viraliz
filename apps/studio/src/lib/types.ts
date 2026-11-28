@@ -254,3 +254,55 @@ export interface BeatAnalysisResult {
     beatsDetected: number;
   };
 }
+
+export interface SystemStatus {
+  dataDir: string;
+  exportRoot?: string;
+  mcpUrl: string;
+  stdioEntryPath?: string;
+  settings: {
+    aiProvider: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai";
+    aiModel?: string | null;
+    localOpenAiUrl?: string;
+    localOpenAiModel?: string;
+    chromeCdpUrl?: string | null;
+    autoContrast?: boolean;
+  };
+  counts: Record<string, number>;
+  providers: Array<{ id: string; available: boolean; detail: string }>;
+  auth?: {
+    configuredCdpUrl: string | null;
+    discoveredDevTools: Array<{
+      channel: string;
+      port: number;
+      wsUrl: string;
+    }>;
+    cdp: {
+      reachable: boolean;
+      cdpUrl: string;
+      browser: string | null;
+      error: string | null;
+    } | null;
+    services: Array<{
+      service: "tiktok" | "pinterest";
+      profileExists: boolean;
+      persistentSignedIn: boolean;
+      cookieCount: number;
+      cdpSignedIn: boolean | null;
+      effectiveMode: "cdp" | "persistent" | "anonymous";
+    }>;
+    hints: string[];
+  };
+}
+
+export interface MobileShareResult {
+  url: string;
+  lanIp: string;
+  port: number;
+  qrSvg: string;
+  expiresAt: number;
+  exportDir: string | null;
+  slideCount: number;
+  hasVideo: boolean;
+  files: Array<{ name: string; path: string; kind: "slide" | "video" }>;
+}

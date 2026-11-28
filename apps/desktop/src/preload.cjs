@@ -11,4 +11,7 @@ contextBridge.exposeInMainWorld("__viralizDesktop", {
   getInfo() {
     return ipcRenderer.invoke("viraliz:get-info");
   },
+  revealInFinder(absPath) {
+    return ipcRenderer.invoke("viraliz:reveal-in-finder", absPath);
+  },
 });

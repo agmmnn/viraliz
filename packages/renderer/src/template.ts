@@ -173,7 +173,7 @@ function renderOverlayHtml(
   const radius = Math.round(overlay.borderRadius * (canvasWidth / 1080));
   const shadowCss = overlay.shadow ? "box-shadow: 0 10px 28px rgba(0,0,0,0.42);" : "";
   const bgCss = overlay.backgroundColor ? `background: ${overlay.backgroundColor};` : "";
-  return `<div class="img-overlay" style="
+  return `<div class="img-overlay" data-overlay-id="${escapeHtml(overlay.id)}" style="
     left: ${overlay.x}%;
     top: ${overlay.y}%;
     width: ${overlay.width}%;

@@ -8,6 +8,8 @@ import {
   Moon02Icon,
   PackageIcon,
   Search01Icon,
+  Settings02Icon,
+  SmartPhone01Icon,
   SparklesIcon,
   Sun02Icon,
   Tick02Icon,
@@ -71,9 +73,14 @@ export function Popover({
         <div
           role="menu"
           className={cn(
-            "surface-popover absolute z-50 flex flex-col rounded-xl p-1.5",
-            side === "top" ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]",
-            align === "end" ? "right-0" : "left-0",
+            "surface-popover emil-popover absolute z-50 flex flex-col rounded-xl p-1.5",
+            side === "top"
+              ? align === "end"
+                ? "bottom-[calc(100%+6px)] right-0 origin-bottom-right"
+                : "bottom-[calc(100%+6px)] left-0 origin-bottom-left"
+              : align === "end"
+                ? "top-[calc(100%+6px)] right-0 origin-top-right"
+                : "top-[calc(100%+6px)] left-0 origin-top-left",
             className,
           )}
         >
@@ -345,10 +352,12 @@ export function ExportMenu({
   onExportVideo,
   onExportImages,
   onExportPublishPack,
+  onOpenExportHub,
 }: {
   onExportVideo: () => void;
   onExportImages: () => void;
   onExportPublishPack: () => void;
+  onOpenExportHub: () => void;
 }) {
   const [open, setOpen] = React.useState(false);
   const close = React.useCallback(() => setOpen(false), []);
@@ -362,7 +371,7 @@ export function ExportMenu({
       open={open}
       onClose={close}
       align="end"
-      className="w-[290px]"
+      className="w-[300px]"
       trigger={
         <Button size="sm" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
           Export
@@ -370,6 +379,14 @@ export function ExportMenu({
         </Button>
       }
     >
+      <MenuItem
+        icon={SmartPhone01Icon}
+        label="Send to Phone (Wi-Fi QR)"
+        hint="Instant camera-roll transfer over local Wi-Fi"
+        shortcut={IS_MAC ? "⇧⌘E" : "Ctrl+Shift+E"}
+        onSelect={pick(onOpenExportHub)}
+      />
+      <div className="my-1 border-t border-border" />
       <MenuItem
         icon={Film01Icon}
         label="MP4 video"
@@ -396,21 +413,25 @@ export function ExportMenu({
 const SHORTCUTS: Array<[string, string]> = [
   [`${MOD_KEY}Z`, "Undo"],
   [IS_MAC ? "⇧⌘Z" : "Ctrl+Y", "Redo"],
+  ["2× click", "Edit text directly on canvas"],
   [`${MOD_KEY}D`, "Duplicate slide"],
   ["⌫", "Delete selected text"],
   ["← →", "Previous / next slide"],
   ["Space", "Play / pause phone preview"],
   [`${MOD_KEY}E`, "Export MP4"],
   [`${MOD_KEY}N`, "New deck"],
+  [`${MOD_KEY},`, "Settings & integrations"],
 ];
 
-/** App menu behind the logo: theme and keyboard shortcuts. */
+/** App menu behind the logo: theme, settings, and keyboard shortcuts. */
 export function AppMenu({
   themePreference,
   onChangeTheme,
+  onOpenSettings,
 }: {
   themePreference: ThemePreference;
   onChangeTheme: (t: ThemePreference) => void;
+  onOpenSettings: () => void;
 }) {
   const [open, setOpen] = React.useState(false);
   const close = React.useCallback(() => setOpen(false), []);
@@ -424,7 +445,7 @@ export function AppMenu({
     <Popover
       open={open}
       onClose={close}
-      className="w-[280px]"
+      className="w-[290px]"
       trigger={
         <button
           type="button"
@@ -462,6 +483,19 @@ export function AppMenu({
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="mt-1 border-t border-border pt-1">
+        <MenuItem
+          icon={Settings02Icon}
+          label="Settings & Integrations"
+          hint="AI providers, TikTok auth, MCP config"
+          shortcut={`${MOD_KEY},`}
+          onSelect={() => {
+            close();
+            onOpenSettings();
+          }}
+        />
       </div>
 
       <div className="mt-1 flex flex-col gap-1.5 border-t border-border p-1.5 pt-2.5">

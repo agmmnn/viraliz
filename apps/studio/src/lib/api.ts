@@ -7,12 +7,14 @@ import type {
   ConnectedAccount,
   FontSpec,
   LintReport,
+  MobileShareResult,
   Persona,
   Product,
   SavedSound,
   Slide,
   Slideshow,
   StockCandidate,
+  SystemStatus,
   ViralHookFormula,
   VoiceProfile,
 } from "./types";
@@ -35,19 +37,35 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const studioApi = {
   health: () => apiFetch<{ ok: boolean; port: number; dataDir: string }>("/api/health"),
-  status: () =>
-    apiFetch<{
-      dataDir: string;
-      mcpUrl: string;
-      settings: { aiProvider: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai" };
-      counts: Record<string, number>;
-      providers: Array<{ id: string; available: boolean; detail: string }>;
-    }>("/api/status"),
+  status: () => apiFetch<SystemStatus>("/api/status"),
 
-  updateSettings: (patch: { aiProvider?: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai" }) =>
+  updateSettings: (patch: {
+    aiProvider?: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai";
+    chromeCdpUrl?: string | null;
+    localOpenAiUrl?: string;
+    localOpenAiModel?: string;
+  }) =>
     apiFetch<{ aiProvider: string }>("/api/settings", {
       method: "PATCH",
       body: JSON.stringify(patch),
+    }),
+
+  importAuthFromCdp: (service: "tiktok" | "pinterest" = "tiktok", cdpUrl?: string) =>
+    apiFetch<{
+      service: string;
+      cdpUrl: string;
+      importedCookies: number;
+      signedIn: boolean;
+      detail: string;
+    }>("/api/auth/import-cdp", {
+      method: "POST",
+      body: JSON.stringify({ service, cdpUrl }),
+    }),
+
+  startAuthQrLogin: (service: "tiktok" | "pinterest" = "tiktok") =>
+    apiFetch<BackgroundJob>("/api/auth/login-qr", {
+      method: "POST",
+      body: JSON.stringify({ service }),
     }),
 
   listSlideshows: () => apiFetch<Slideshow[]>("/api/slideshows"),
@@ -152,6 +170,65 @@ export const studioApi = {
     provider?: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai";
   }) =>
     apiFetch<BackgroundJob>("/api/slideshows/micro-loop", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  generateBatch: (body: {
+    topic: string;
+    count?: number;
+    slideCount?: number;
+    productId?: string;
+    provider?: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai";
+  }) =>
+    apiFetch<BackgroundJob>("/api/slideshows/batch", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  rewriteSlide: (
+    id: string,
+    body: {
+      slideIndex: number;
+      text: string;
+      mode?: "sharper" | "shorter" | "casual" | "hook" | "custom";
+      instruction?: string;
+      voiceProfile?: VoiceProfile;
+      provider?: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai";
+    },
+  ) =>
+    apiFetch<{ text: string }>(`/api/slideshows/${encodeURIComponent(id)}/rewrite-slide`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  generateSlideImage: (
+    id: string,
+    body: {
+      slideIndex: number;
+      subject?: string;
+      aesthetic?: string;
+    },
+  ) =>
+    apiFetch<BackgroundJob>(`/api/slideshows/${encodeURIComponent(id)}/generate-image`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  createMobileShare: (id: string) =>
+    apiFetch<MobileShareResult>(`/api/slideshows/${encodeURIComponent(id)}/mobile-share`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+
+  uploadAsset: (body: {
+    filename: string;
+    dataUrl: string;
+    folder?: string;
+    alt?: string;
+    productId?: string | null;
+  }) =>
+    apiFetch<Asset>("/api/assets/upload", {
       method: "POST",
       body: JSON.stringify(body),
     }),

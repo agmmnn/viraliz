@@ -18,10 +18,12 @@ import { Toaster, toast } from "sonner";
 import { CalendarView } from "@/components/CalendarView";
 import { CanvasStage } from "@/components/CanvasStage";
 import { ExploreView } from "@/components/ExploreView";
+import { ExportHubModal } from "@/components/ExportHubModal";
 import { AppMenu, DeckSwitcher, ExportMenu, type ThemePreference } from "@/components/HeaderMenus";
 import { LeftSidebar } from "@/components/LeftSidebar";
 import { LibraryView } from "@/components/LibraryView";
 import { RightInspector } from "@/components/RightInspector";
+import { SettingsModal } from "@/components/SettingsModal";
 import {
   EditorialCardModal,
   ExportVideoModal,
@@ -40,6 +42,7 @@ import type {
   CalendarEntry,
   ConnectedAccount,
   FontSpec,
+  ImageOverlay,
   LintReport,
   Persona,
   Product,
@@ -58,6 +61,7 @@ declare global {
       isElectron: boolean;
       platform: string;
       onMenuAction?: (cb: (action: string) => void) => () => void;
+      revealInFinder?: (absPath: string) => Promise<{ ok: boolean; error?: string }>;
     };
   }
 }
@@ -96,6 +100,7 @@ export function App() {
   const [activeId, setActiveId] = React.useState<string | null>(null);
   const [slideIndex, setSlideIndex] = React.useState(0);
   const [selectedBlockId, setSelectedBlockId] = React.useState<string | null>(null);
+  const [selectedOverlayId, setSelectedOverlayId] = React.useState<string | null>(null);
   const [showSafeZones, setShowSafeZones] = React.useState(false);
   const [viewMode, setViewMode] = React.useState<"canvas" | "tiktok" | "video">("canvas");
   const [renderBust, setRenderBust] = React.useState(() => Date.now());
@@ -129,6 +134,8 @@ export function App() {
 
   const [newDeckOpen, setNewDeckOpen] = React.useState(false);
   const [exportVideoOpen, setExportVideoOpen] = React.useState(false);
+  const [exportHubOpen, setExportHubOpen] = React.useState(false);
+  const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [iosFolderOpen, setIosFolderOpen] = React.useState(false);
   const [editorialOpen, setEditorialOpen] = React.useState(false);
 
@@ -309,6 +316,9 @@ export function App() {
     setSelectedBlockId((prev) =>
       curSlide?.texts.some((t) => t.id === prev) ? prev : (curSlide?.texts[0]?.id ?? null),
     );
+    setSelectedOverlayId((prev) =>
+      curSlide?.overlays?.some((o) => o.id === prev) ? prev : null,
+    );
   }, [activeSlideshow?.id, activeSlideshow?.slides.length, slideIndex]);
 
   // Live debounced Anti-Slop Linter — ONLY re-runs when copy/hashtags/voice actually change
@@ -367,6 +377,8 @@ export function App() {
     studioApi
       .updateSlideshow(pending.id, pending.patch)
       .then(() => {
+        // Refresh self-echo timestamp on completion so slow saves never falsely wipe undo history
+        lastLocalDeckPatchRef.current = { id: pending.id, at: Date.now() };
         setJustSaved(true);
         if (savedFlashTimerRef.current) clearTimeout(savedFlashTimerRef.current);
         savedFlashTimerRef.current = setTimeout(() => setJustSaved(false), 1600);
@@ -509,6 +521,117 @@ export function App() {
     }));
   };
 
+  const handleAddOverlayFromAsset = (asset: Asset) => {
+    const newId = `ov_${crypto.randomUUID().slice(0, 6)}`;
+    const overlay: ImageOverlay = {
+      id: newId,
+      imageAssetId: asset.id,
+      imagePath: asset.filePath,
+      x: 50,
+      y: 58,
+      width: 44,
+      borderRadius: 18,
+      shadow: true,
+      backgroundColor: null,
+    };
+    patchActiveSlideshow((deck) => ({
+      slides: deck.slides.map((s, idx) =>
+        idx !== slideIndex ? s : { ...s, overlays: [...(s.overlays ?? []), overlay] },
+      ),
+    }));
+    setSelectedBlockId(null);
+    setSelectedOverlayId(newId);
+    setInspectorTab("media");
+    toast.success("Added overlay to slide");
+  };
+
+  const handleUpdateOverlay = (overlayId: string, patch: Partial<ImageOverlay>) => {
+    patchActiveSlideshow((deck) => ({
+      slides: deck.slides.map((s, idx) =>
+        idx !== slideIndex
+          ? s
+          : {
+              ...s,
+              overlays: (s.overlays ?? []).map((o) =>
+                o.id === overlayId ? { ...o, ...patch } : o,
+              ),
+            },
+      ),
+    }));
+  };
+
+  const handleDeleteOverlay = (overlayId: string) => {
+    patchActiveSlideshow((deck) => ({
+      slides: deck.slides.map((s, idx) =>
+        idx !== slideIndex
+          ? s
+          : { ...s, overlays: (s.overlays ?? []).filter((o) => o.id !== overlayId) },
+      ),
+    }));
+    setSelectedOverlayId((prev) => (prev === overlayId ? null : prev));
+  };
+
+  const handleUploadImageFile = async (file: File, target: "background" | "overlay") => {
+    if (!activeSlideshow) return;
+    try {
+      const dataUrl = await new Promise<string>((resolveUrl, rejectUrl) => {
+        const reader = new FileReader();
+        reader.onload = () => resolveUrl(String(reader.result ?? ""));
+        reader.onerror = () => rejectUrl(new Error("Could not read image file"));
+        reader.readAsDataURL(file);
+      });
+      const asset = await studioApi.uploadAsset({
+        filename: file.name,
+        dataUrl,
+        folder: target === "overlay" ? "overlays" : "uploads",
+        productId: activeSlideshow.productId ?? null,
+      });
+      void studioApi.listAssets().then(setAssets);
+      if (target === "overlay") {
+        handleAddOverlayFromAsset(asset);
+      } else {
+        updateCurrentSlide({ imageAssetId: asset.id, imagePath: asset.filePath });
+        toast.success(`Applied "${file.name}" to Slide ${slideIndex + 1}`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Image upload failed");
+    }
+  };
+
+  const handleRewriteBlock = async (
+    blockId: string,
+    mode: "sharper" | "shorter" | "casual",
+  ) => {
+    if (!activeSlideshow) return;
+    const block = activeSlideshow.slides[slideIndex]?.texts.find((t) => t.id === blockId);
+    if (!block) return;
+    try {
+      const res = await studioApi.rewriteSlide(activeSlideshow.id, {
+        slideIndex,
+        text: block.text,
+        mode,
+        voiceProfile,
+        provider: aiProvider,
+      });
+      if (res.text && res.text !== block.text) {
+        updateTextBlock(blockId, { text: res.text });
+        toast.success("Rewrote slide copy (⌘Z to undo)");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "AI rewrite failed");
+    }
+  };
+
+  const handleGenerateSlideImage = async () => {
+    if (!activeSlideshow) return;
+    try {
+      await studioApi.generateSlideImage(activeSlideshow.id, { slideIndex });
+      toast.message(`Generating AI photo for Slide ${slideIndex + 1}...`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "AI photo generation failed");
+    }
+  };
+
   const handleAddPhotoSlide = (atIndex?: number) => {
     if (!activeSlideshow) return;
     const newSlide: Slide = {
@@ -622,22 +745,41 @@ export function App() {
     workspace,
     viewMode,
     selectedBlockId,
+    selectedOverlayId,
     slideIndex,
     activeSlideshow,
     stepHistory,
     handleDuplicateSlide,
     handleDeleteTextBlock,
+    handleDeleteOverlay,
   });
   shortcutStateRef.current = {
     workspace,
     viewMode,
     selectedBlockId,
+    selectedOverlayId,
     slideIndex,
     activeSlideshow,
     stepHistory,
     handleDuplicateSlide,
     handleDeleteTextBlock,
+    handleDeleteOverlay,
   };
+
+  // Run native undo/redo inside text fields first; if React's controlled value left native undo empty,
+  // seamlessly fall back to deck history so Cmd+Z never feels stuck!
+  const runUndoOrRedo = React.useCallback((action: "undo" | "redo") => {
+    const activeEl = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+    if (isEditableTarget(activeEl) && activeEl) {
+      const beforeVal = "value" in activeEl ? activeEl.value : null;
+      const executed = document.execCommand(action);
+      const afterVal = "value" in activeEl ? activeEl.value : null;
+      if (executed && beforeVal !== afterVal) return;
+    }
+    if (shortcutStateRef.current.workspace === "editor") {
+      shortcutStateRef.current.stepHistory(action);
+    }
+  }, []);
 
   React.useEffect(() => {
     const isElectron = Boolean(window.__viralizDesktop?.isElectron);
@@ -647,6 +789,11 @@ export function App() {
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
 
+      if (mod && key === "," && !isElectron) {
+        e.preventDefault();
+        setSettingsOpen(true);
+        return;
+      }
       if (mod && key === "n" && !isElectron) {
         e.preventDefault();
         setNewDeckOpen(true);
@@ -655,9 +802,9 @@ export function App() {
       if (st.workspace !== "editor" || !st.activeSlideshow) return;
 
       // In Electron, undo/redo arrive through the native Edit menu (see onMenuAction below)
-      if (mod && key === "z" && !typing && !isElectron) {
+      if (mod && key === "z" && !isElectron) {
         e.preventDefault();
-        st.stepHistory(e.shiftKey ? "redo" : "undo");
+        runUndoOrRedo(e.shiftKey ? "redo" : "undo");
         return;
       }
       if (mod && key === "y" && !typing && !isElectron) {
@@ -670,17 +817,24 @@ export function App() {
       if (mod && key === "d") {
         e.preventDefault();
         st.handleDuplicateSlide(st.slideIndex);
+      } else if (mod && e.shiftKey && key === "e") {
+        e.preventDefault();
+        setExportHubOpen(true);
       } else if (mod && key === "e") {
         e.preventDefault();
         setExportVideoOpen(true);
       } else if (
         !mod &&
         (e.key === "Backspace" || e.key === "Delete") &&
-        st.viewMode === "canvas" &&
-        st.selectedBlockId
+        st.viewMode === "canvas"
       ) {
-        e.preventDefault();
-        st.handleDeleteTextBlock(st.selectedBlockId);
+        if (st.selectedOverlayId) {
+          e.preventDefault();
+          st.handleDeleteOverlay(st.selectedOverlayId);
+        } else if (st.selectedBlockId) {
+          e.preventDefault();
+          st.handleDeleteTextBlock(st.selectedBlockId);
+        }
       } else if (!mod && e.key === "ArrowLeft") {
         setSlideIndex((i) => Math.max(0, i - 1));
       } else if (!mod && e.key === "ArrowRight") {
@@ -689,18 +843,16 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [runUndoOrRedo]);
 
-  // Electron macOS native menu shortcuts (Cmd+N, Cmd+1..4, Cmd+E, Cmd+Z)
+  // Electron macOS native menu shortcuts (Cmd+N, Cmd+,, Cmd+1..4, Cmd+E, Shift+Cmd+E, Cmd+Z)
   React.useEffect(() => {
     const cleanup = window.__viralizDesktop?.onMenuAction?.((action) => {
       if (action === "undo" || action === "redo") {
-        // Text fields keep their own native undo; everything else uses deck history
-        if (isEditableTarget(document.activeElement)) document.execCommand(action);
-        else if (shortcutStateRef.current.workspace === "editor") {
-          shortcutStateRef.current.stepHistory(action);
-        }
-      } else if (action === "new-deck") setNewDeckOpen(true);
+        runUndoOrRedo(action);
+      } else if (action === "open-settings") setSettingsOpen(true);
+      else if (action === "open-export-hub") setExportHubOpen(true);
+      else if (action === "new-deck") setNewDeckOpen(true);
       else if (action === "export-video") setExportVideoOpen(true);
       else if (action === "workspace-editor") setWorkspace("editor");
       else if (action === "workspace-explore") setWorkspace("explore");
@@ -712,21 +864,28 @@ export function App() {
       }
     });
     return () => cleanup?.();
-  }, []);
+  }, [runUndoOrRedo]);
 
   const handleAutoLayout = async () => {
     if (!activeSlideshow) return;
+    const prevSlides = activeSlideshow.slides;
+    const targetId = activeSlideshow.id;
     setOptimizing(true);
     try {
-      pushHistory(activeSlideshow.id, { slides: activeSlideshow.slides });
       // Mark the server's deck.updated echo as ours so it does not wipe this undo step
-      lastLocalDeckPatchRef.current = { id: activeSlideshow.id, at: Date.now() };
-      const res = await studioApi.optimizeLayout(activeSlideshow.id);
-      const updated = res?.slideshow ?? (await studioApi.getSlideshow(activeSlideshow.id));
-      if (updated?.id) {
-        setSlideshows((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
-      }
+      lastLocalDeckPatchRef.current = { id: targetId, at: Date.now() };
+      const res = await studioApi.optimizeLayout(targetId);
+      const updated = res?.slideshow ?? (await studioApi.getSlideshow(targetId));
       const count = res?.adjustments?.length ?? 0;
+      if (updated?.id) {
+        if (count > 0) {
+          pushHistory(targetId, { slides: prevSlides });
+        }
+        lastLocalDeckPatchRef.current = { id: targetId, at: Date.now() };
+        const next = slideshowsRef.current.map((d) => (d.id === updated.id ? updated : d));
+        slideshowsRef.current = next;
+        setSlideshows(next);
+      }
       toast.success(
         count > 0
           ? `Auto-Layout moved text on ${count} slide(s)`
@@ -760,7 +919,11 @@ export function App() {
         )}
       >
         <div className="flex min-w-0 items-center gap-3">
-          <AppMenu themePreference={themePreference} onChangeTheme={setThemePreference} />
+          <AppMenu
+            themePreference={themePreference}
+            onChangeTheme={setThemePreference}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
 
           {/* Primary Workspace Switcher (@ui-sdk/react) */}
           <SegmentedControl
@@ -877,6 +1040,7 @@ export function App() {
 
           {workspace === "editor" && activeSlideshow && (
             <ExportMenu
+              onOpenExportHub={() => setExportHubOpen(true)}
               onExportVideo={() => setExportVideoOpen(true)}
               onExportImages={async () => {
                 await studioApi.renderSlideshow(activeSlideshow.id, false);
@@ -886,6 +1050,7 @@ export function App() {
                 try {
                   const pack = await studioApi.exportPublishPack(activeSlideshow.id);
                   toast.success(`Publish pack ready: ${pack.packDir}`);
+                  void window.__viralizDesktop?.revealInFinder?.(pack.packDir);
                 } catch (err) {
                   toast.error(err instanceof Error ? err.message : "Publish pack failed");
                 }
@@ -961,12 +1126,20 @@ export function App() {
               product={products.find((p) => p.id === activeSlideshow.productId) ?? null}
               slideIndex={slideIndex}
               selectedBlockId={selectedBlockId}
+              selectedOverlayId={selectedOverlayId}
               showSafeZones={showSafeZones}
               viewMode={viewMode}
               renderBust={renderBust}
               onSelectSlide={setSlideIndex}
               onSelectBlock={setSelectedBlockId}
+              onSelectOverlay={(id) => {
+                setSelectedOverlayId(id);
+                if (id) setInspectorTab("media");
+              }}
               onMoveBlock={(blockId, x, y) => updateTextBlock(blockId, { x, y })}
+              onUpdateBlockText={(blockId, text) => updateTextBlock(blockId, { text })}
+              onMoveOverlay={(overlayId, x, y) => handleUpdateOverlay(overlayId, { x, y })}
+              onDropImageFile={(file) => void handleUploadImageFile(file, "background")}
               onToggleSafeZones={() => setShowSafeZones((v) => !v)}
               onChangeViewMode={setViewMode}
               onEditSlide={(idx) => {
@@ -988,6 +1161,7 @@ export function App() {
               slideshow={activeSlideshow}
               slideIndex={slideIndex}
               selectedBlockId={selectedBlockId}
+              selectedOverlayId={selectedOverlayId}
               fonts={fonts}
               assets={assets}
               sounds={sounds}
@@ -1000,10 +1174,17 @@ export function App() {
               onAutoLayout={handleAutoLayout}
               onChangeVoiceProfile={setVoiceProfile}
               onSelectBlock={setSelectedBlockId}
+              onSelectOverlay={setSelectedOverlayId}
               onUpdateSlide={updateCurrentSlide}
               onUpdateBlock={updateTextBlock}
+              onRewriteBlock={handleRewriteBlock}
               onAddTextBlock={handleAddTextBlock}
               onDeleteTextBlock={handleDeleteTextBlock}
+              onUpdateOverlay={handleUpdateOverlay}
+              onAddOverlayAsset={handleAddOverlayFromAsset}
+              onDeleteOverlay={handleDeleteOverlay}
+              onUploadImageFile={handleUploadImageFile}
+              onGenerateSlideImage={handleGenerateSlideImage}
               onUpdateDeckMeta={(patch) => patchActiveSlideshow(() => patch)}
               onApplyImageAsset={(asset) => {
                 updateCurrentSlide({
@@ -1099,10 +1280,41 @@ export function App() {
           await studioApi.generateMicroLoop(body);
           toast.message("Generating viral micro-loop...");
         }}
+        onGenerateBatch={async (body) => {
+          await studioApi.generateBatch(body);
+          toast.message(`Generating ${body.count} viral decks in background...`);
+        }}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        aiProvider={aiProvider}
+        accounts={accounts}
+        onChangeAiProvider={(p) => {
+          setAiProvider(p);
+          void studioApi.updateSettings({ aiProvider: p }).catch(() => {});
+        }}
       />
 
       {activeSlideshow && (
         <>
+          <ExportHubModal
+            open={exportHubOpen}
+            onOpenChange={setExportHubOpen}
+            slideshow={activeSlideshow}
+            onExportVideo={() => setExportVideoOpen(true)}
+            onExportPublishPack={async () => {
+              try {
+                const pack = await studioApi.exportPublishPack(activeSlideshow.id);
+                toast.success(`Publish pack ready: ${pack.packDir}`);
+                void window.__viralizDesktop?.revealInFinder?.(pack.packDir);
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Publish pack failed");
+              }
+            }}
+          />
+
           <ExportVideoModal
             open={exportVideoOpen}
             onOpenChange={setExportVideoOpen}

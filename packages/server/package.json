@@ -19,6 +19,10 @@
     "@viraliz/publishers": "workspace:*",
     "@viraliz/renderer": "workspace:*",
     "@viraliz/scrapers": "workspace:*",
+    "qrcode": "^1.5.4",
     "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6"
   }
 }

@@ -1,19 +1,24 @@
 #!/usr/bin/env bun
 import { randomBytes } from "node:crypto";
-import { createReadStream, existsSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import {
   detectLocalProviders,
   exploreAndLearnNiche,
+  extractJsonObject,
   fillSlideshowImages,
+  generateBatchSlideshows,
   generateEditorialSpotlightSlideAsset,
   generateIosFolderSlideAsset,
   generateMicroLoopDraft,
+  generateSlideImageToLibrary,
   generateSlideshowDraft,
   onboardProductFromUrl,
   polishSlideshow,
+  runTextCompletion,
 } from "@viraliz/ai";
 import {
   FONT_CATALOG,
@@ -41,12 +46,16 @@ import {
   renderSlideshowToDisk,
 } from "@viraliz/renderer";
 import {
+  type AuthService,
   checkAuthStatus,
   downloadImageToLibrary,
+  importAuthFromCdp,
+  interactiveSignIn,
   searchPinterest,
   searchUnsplash,
 } from "@viraliz/scrapers";
 import { type BackgroundJob, JobQueue } from "./jobs.ts";
+import { MobileShareManager } from "./mobile-share.ts";
 
 export * from "./jobs.ts";
 
@@ -176,6 +185,7 @@ export async function startViralizServer(options?: {
 }): Promise<ViralizServerHandle> {
   const store = new Store(options?.dataDir);
   const jobs = new JobQueue();
+  const mobileShare = new MobileShareManager();
   const token = process.env.VIRALIZ_MCP_TOKEN || randomBytes(24).toString("base64url");
   const port = options?.port ?? Number(process.env.VIRALIZ_PORT ?? process.env.VIRALIZ_MCP_PORT ?? 41742);
 
@@ -224,6 +234,14 @@ export async function startViralizServer(options?: {
   const heartbeat = setInterval(() => {
     broadcastSse("ping", { at: Date.now() });
   }, 20_000);
+
+  const serverFileMtime = (() => {
+    try {
+      return statSync(import.meta.filename).mtimeMs;
+    } catch {
+      return 0;
+    }
+  })();
 
   const httpServer = createServer(async (req, res) => {
     const reqUrl = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);
@@ -291,7 +309,14 @@ export async function startViralizServer(options?: {
 
       // ---- 3. Health & Status ----
       if (path === "/api/health" && method === "GET") {
-        sendJson(res, 200, { ok: true, name: "viraliz", port, dataDir: store.paths.root });
+        sendJson(res, 200, {
+          ok: true,
+          name: "viraliz",
+          port,
+          pid: process.pid,
+          serverFileMtime,
+          dataDir: store.paths.root,
+        });
         return;
       }
 
@@ -302,7 +327,9 @@ export async function startViralizServer(options?: {
         ]);
         sendJson(res, 200, {
           dataDir: store.paths.root,
+          exportRoot: store.paths.exports,
           mcpUrl: `http://127.0.0.1:${port}/mcp`,
+          stdioEntryPath: resolve(import.meta.dir, "../../mcp/src/stdio.ts"),
           settings: store.getSettings(),
           providers,
           auth,
@@ -315,6 +342,27 @@ export async function startViralizServer(options?: {
             sounds: store.listSounds().length,
           },
         });
+        return;
+      }
+
+      if (path === "/api/auth/import-cdp" && method === "POST") {
+        const body = await readJsonBody<{ service?: AuthService; cdpUrl?: string }>(req);
+        const service: AuthService = body.service === "pinterest" ? "pinterest" : "tiktok";
+        const result = await importAuthFromCdp(store, service, {
+          cdpUrl: body.cdpUrl?.trim() || undefined,
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (path === "/api/auth/login-qr" && method === "POST") {
+        const body = await readJsonBody<{ service?: AuthService }>(req);
+        const service: AuthService = body.service === "pinterest" ? "pinterest" : "tiktok";
+        const job = jobs.enqueue("auth.login-qr", `Sign in to ${service}`, async (report) => {
+          report(20, `Opening ${service} sign-in window...`);
+          return interactiveSignIn(store, service, 180_000);
+        });
+        sendJson(res, 202, job);
         return;
       }
 
@@ -543,6 +591,60 @@ export async function startViralizServer(options?: {
         return;
       }
 
+      if (path === "/api/assets/upload" && method === "POST") {
+        const body = await readJsonBody<{
+          filename?: string;
+          dataUrl?: string;
+          folder?: string;
+          alt?: string;
+          productId?: string | null;
+        }>(req);
+        const rawDataUrl = body.dataUrl?.trim() ?? "";
+        const match = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i.exec(rawDataUrl);
+        if (!match) {
+          sendJson(res, 400, { error: "Only PNG, JPEG, WebP, or GIF image uploads are supported." });
+          return;
+        }
+        const buf = Buffer.from(match[2], "base64");
+        if (buf.length < 16 || buf.length > 25 * 1024 * 1024) {
+          sendJson(res, 400, { error: "Image file size must be between 16 bytes and 25 MB." });
+          return;
+        }
+        // Validate magic bytes so spoofed uploads cannot slip through
+        const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+        const isJpg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+        const isGif = buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46;
+        const isWebp =
+          buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+          buf.subarray(8, 12).toString("ascii") === "WEBP";
+        if (!isPng && !isJpg && !isGif && !isWebp) {
+          sendJson(res, 400, { error: "Invalid image header bytes." });
+          return;
+        }
+        const ext = isPng ? ".png" : isWebp ? ".webp" : isGif ? ".gif" : ".jpg";
+        const safeBase = (body.filename ?? "upload")
+          .replace(/\.[^.]+$/, "")
+          .replace(/[^a-zA-Z0-9_-]+/g, "-")
+          .slice(0, 48) || "upload";
+        const dir = mkdtempSync(join(tmpdir(), "viraliz-upload-"));
+        const tmpFile = join(dir, `${safeBase}${ext}`);
+        try {
+          writeFileSync(tmpFile, buf);
+          const asset = store.addAssetFromFile(tmpFile, {
+            folder: body.folder ?? "uploads",
+            origin: "upload",
+            alt: body.alt ?? safeBase,
+            tags: ["upload"],
+            productId: body.productId ?? null,
+          });
+          store.emitChange("asset.updated", asset.id);
+          sendJson(res, 201, asset);
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
+        return;
+      }
+
       const assetFileMatch = /^\/api\/assets\/([^/]+)\/file$/.exec(path);
       if (assetFileMatch && method === "GET") {
         const asset = store.getAsset(decodeURIComponent(assetFileMatch[1]));
@@ -631,6 +733,42 @@ export async function startViralizServer(options?: {
             slideshow: store.getSlideshow(res.slideshow.id) ?? res.slideshow,
           };
         });
+        sendJson(res, 202, job);
+        return;
+      }
+
+      if (path === "/api/slideshows/batch" && method === "POST") {
+        const body = await readJsonBody<{
+          topic: string;
+          count?: number;
+          slideCount?: number;
+          productId?: string;
+          blueprintId?: string;
+          platform?: "tiktok-9x16" | "instagram-4x5" | "square-1x1";
+          language?: string;
+          provider?: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai";
+        }>(req);
+        if (!body.topic?.trim()) {
+          sendJson(res, 400, { error: "topic is required" });
+          return;
+        }
+        const count = Math.min(8, Math.max(2, body.count ?? 3));
+        const job = jobs.enqueue(
+          "slideshow.batch",
+          `Batch ${count} decks: "${body.topic.slice(0, 32)}"`,
+          async (report) => {
+            report(30, `Generating ${count} distinct viral angles with AI...`);
+            const res = await generateBatchSlideshows(store, {
+              ...body,
+              count,
+            });
+            store.emitChange("deck.updated", res.created[0]?.slideshow.id);
+            return {
+              ...res,
+              slideshow: res.created[0]?.slideshow ?? null,
+            };
+          },
+        );
         sendJson(res, 202, job);
         return;
       }
@@ -801,6 +939,104 @@ export async function startViralizServer(options?: {
           sendJson(res, 200, pack);
           return;
         }
+
+        if (action === "rewrite-slide" && method === "POST") {
+          const shw = store.getSlideshow(id);
+          if (!shw) return sendJson(res, 404, { error: "Slideshow not found" });
+          const body = await readJsonBody<{
+            slideIndex: number;
+            text: string;
+            mode?: "sharper" | "shorter" | "casual" | "hook" | "custom";
+            instruction?: string;
+            voiceProfile?: string;
+            provider?: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai";
+          }>(req);
+          const settings = store.getSettings();
+          const modeGuide: Record<string, string> = {
+            sharper: "Make the hook sharper and more scroll-stopping while staying 100% natural human TikTok voice (no AI buzzwords, no em-dashes).",
+            shorter: "Cut word count by ~35% so it reads in under 2 seconds on a phone screen. Keep every concrete detail.",
+            casual: "Rewrite in relaxed lowercase Gen-Z / candid friend voice, zero corporate polish.",
+            hook: "Turn this into an irresistible Slide 1 curiosity-gap hook that makes viewers swipe immediately.",
+            custom: body.instruction?.trim() || "Improve clarity and punchiness.",
+          };
+          const guide = modeGuide[body.mode ?? "sharper"] ?? modeGuide.sharper;
+          const deckContext = shw.slides
+            .map((s, i) => `Slide ${i + 1}: ${s.texts.map((t) => t.text).join(" / ") || "(visual)"}`)
+            .join("\n");
+          const raw = await runTextCompletion({
+            provider: body.provider ?? settings.aiProvider,
+            model: settings.aiModel,
+            localOpenAiUrl: settings.localOpenAiUrl,
+            localOpenAiModel: settings.localOpenAiModel,
+            system:
+              'You rewrite a single TikTok slideshow text overlay. Output strict JSON only: {"text":"..."}. Never use em-dashes, "game-changer", "unlock", "elevate", or "secret". Keep natural human phrasing.',
+            prompt: `Deck title: ${shw.title}\nVoice profile: ${body.voiceProfile ?? "genz-casual"}\nAll slides:\n${deckContext}\n\nTarget slide #${(body.slideIndex ?? 0) + 1} current copy:\n"""\n${body.text}\n"""\n\nGoal: ${guide}\nReturn JSON {"text":"..."} only.`,
+          });
+          const parsed = extractJsonObject<{ text?: string }>(raw);
+          const rewritten = typeof parsed.text === "string" && parsed.text.trim() ? parsed.text.trim() : raw.trim();
+          sendJson(res, 200, { text: rewritten });
+          return;
+        }
+
+        if (action === "generate-image" && method === "POST") {
+          const shw = store.getSlideshow(id);
+          if (!shw) return sendJson(res, 404, { error: "Slideshow not found" });
+          const body = await readJsonBody<{
+            slideIndex: number;
+            subject?: string;
+            aesthetic?: string;
+          }>(req);
+          const idx = Math.max(0, Math.min(shw.slides.length - 1, body.slideIndex ?? 0));
+          const targetSlide = shw.slides[idx];
+          const subject =
+            body.subject?.trim() ||
+            targetSlide.imagePrompt?.trim() ||
+            targetSlide.texts.map((t) => t.text).join(" ").trim() ||
+            shw.title;
+          const job = jobs.enqueue(
+            "slide.generate-image",
+            `AI Photo (Slide ${idx + 1})`,
+            async (report) => {
+              report(25, `Generating candid photo for Slide ${idx + 1}...`);
+              const gen = await generateSlideImageToLibrary(store, {
+                subject,
+                aesthetic: body.aesthetic,
+                platform: shw.platform,
+                productId: shw.productId,
+              });
+              report(85, "Applying generated photo to slide...");
+              const latest = store.getSlideshow(id);
+              if (latest && latest.slides[idx]) {
+                const nextSlides = latest.slides.map((s, i) =>
+                  i === idx ? { ...s, imageAssetId: gen.asset.id, imagePath: gen.asset.filePath } : s,
+                );
+                const updated = store.updateSlideshow(id, { slides: nextSlides });
+                store.emitChange("asset.updated", gen.asset.id);
+                return { asset: gen.asset, backend: gen.backend, slideshow: updated };
+              }
+              store.emitChange("asset.updated", gen.asset.id);
+              return { asset: gen.asset, backend: gen.backend };
+            },
+          );
+          sendJson(res, 202, job);
+          return;
+        }
+
+        if (action === "mobile-share" && method === "POST") {
+          let shw = store.getSlideshow(id);
+          if (!shw) return sendJson(res, 404, { error: "Slideshow not found" });
+          if (
+            shw.renderedFiles.length !== shw.slides.length ||
+            !shw.renderedFiles.every((f) => existsSync(f))
+          ) {
+            shw = (await renderSlideshowToDisk(store, shw.id)).slideshow;
+          }
+          const share = await mobileShare.createShare(shw, {
+            exportDir: store.paths.exportDir(shw.id),
+          });
+          sendJson(res, 200, share);
+          return;
+        }
       }
 
       // ---- 7. Images: Search, Download, iOS Folder & Editorial Card Generators ----
@@ -943,6 +1179,7 @@ export async function startViralizServer(options?: {
       } catch {}
     }
     sseClients.clear();
+    await mobileShare.close();
     await new Promise<void>((resClose) => httpServer.close(() => resClose()));
     await closeBrowser();
     store.close();

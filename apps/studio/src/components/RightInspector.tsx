@@ -15,7 +15,9 @@ import {
   TextAlignLeftIcon,
   TextAlignRightIcon,
   TextFontIcon,
+  Upload04Icon,
 } from "@hugeicons/core-free-icons";
+import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import * as React from "react";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +39,7 @@ import type {
   Asset,
   BackgroundJob,
   FontSpec,
+  ImageOverlay,
   LintReport,
   SavedSound,
   Slide,
@@ -52,6 +55,7 @@ interface RightInspectorProps {
   slideshow: Slideshow;
   slideIndex: number;
   selectedBlockId: string | null;
+  selectedOverlayId: string | null;
   fonts: FontSpec[];
   assets: Asset[];
   sounds: SavedSound[];
@@ -64,10 +68,17 @@ interface RightInspectorProps {
   onAutoLayout: () => void;
   onChangeVoiceProfile: (v: VoiceProfile) => void;
   onSelectBlock: (id: string | null) => void;
+  onSelectOverlay: (id: string | null) => void;
   onUpdateSlide: (patch: Partial<Slide>) => void;
   onUpdateBlock: (blockId: string, patch: Partial<TextBlock>) => void;
+  onRewriteBlock: (blockId: string, mode: "sharper" | "shorter" | "casual") => Promise<void>;
   onAddTextBlock: () => void;
   onDeleteTextBlock: (blockId: string) => void;
+  onUpdateOverlay: (overlayId: string, patch: Partial<ImageOverlay>) => void;
+  onAddOverlayAsset: (asset: Asset) => void;
+  onDeleteOverlay: (overlayId: string) => void;
+  onUploadImageFile: (file: File, target: "background" | "overlay") => Promise<void>;
+  onGenerateSlideImage: () => Promise<void>;
   onUpdateDeckMeta: (patch: Partial<Slideshow>) => void;
   onApplyImageAsset: (asset: Asset) => void;
   onFillImages: () => void;
@@ -188,6 +199,7 @@ export const RightInspector = React.memo(function RightInspector({
   slideshow,
   slideIndex,
   selectedBlockId,
+  selectedOverlayId,
   fonts,
   assets,
   sounds,
@@ -200,10 +212,17 @@ export const RightInspector = React.memo(function RightInspector({
   onAutoLayout,
   onChangeVoiceProfile,
   onSelectBlock,
+  onSelectOverlay,
   onUpdateSlide,
   onUpdateBlock,
+  onRewriteBlock,
   onAddTextBlock,
   onDeleteTextBlock,
+  onUpdateOverlay,
+  onAddOverlayAsset,
+  onDeleteOverlay,
+  onUploadImageFile,
+  onGenerateSlideImage,
   onUpdateDeckMeta,
   onApplyImageAsset,
   onFillImages,
@@ -214,11 +233,46 @@ export const RightInspector = React.memo(function RightInspector({
   const fontOptions = fonts.length > 0 ? fonts : FALLBACK_FONTS;
   const activeBlock =
     slide?.texts.find((t) => t.id === selectedBlockId) ?? slide?.texts[0] ?? null;
+  const activeOverlay =
+    slide?.overlays?.find((o) => o.id === selectedOverlayId) ?? slide?.overlays?.[0] ?? null;
 
   const [pinQuery, setPinQuery] = React.useState("");
   const [pinResults, setPinResults] = React.useState<StockCandidate[]>([]);
   const [searchingPins, setSearchingPins] = React.useState(false);
   const [downloadingPinId, setDownloadingPinId] = React.useState<string | null>(null);
+  const [rewritingMode, setRewritingMode] = React.useState<string | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = React.useState(false);
+  const [uploadingOverlay, setUploadingOverlay] = React.useState(false);
+  const [generatingImg, setGeneratingImg] = React.useState(false);
+  const bgFileInputRef = React.useRef<HTMLInputElement>(null);
+  const overlayFileInputRef = React.useRef<HTMLInputElement>(null);
+
+  const handleRewrite = async (mode: "sharper" | "shorter" | "casual") => {
+    if (!activeBlock || !activeBlock.text.trim()) return;
+    setRewritingMode(mode);
+    try {
+      await onRewriteBlock(activeBlock.id, mode);
+    } finally {
+      setRewritingMode(null);
+    }
+  };
+
+  const handleFileInput = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    target: "background" | "overlay",
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (target === "background") setUploadingPhoto(true);
+    else setUploadingOverlay(true);
+    try {
+      await onUploadImageFile(file, target);
+    } finally {
+      if (target === "background") setUploadingPhoto(false);
+      else setUploadingOverlay(false);
+    }
+  };
 
   const runPinterestSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -336,6 +390,30 @@ export const RightInspector = React.memo(function RightInspector({
                   onChange={(e) => onUpdateBlock(activeBlock.id, { text: e.target.value })}
                   placeholder="Write crisp human TikTok copy..."
                 />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-muted-foreground">AI rewrite:</span>
+                  {(
+                    [
+                      { id: "sharper", label: "Sharper" },
+                      { id: "shorter", label: "Shorter" },
+                      { id: "casual", label: "More casual" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={Boolean(rewritingMode) || !activeBlock.text.trim()}
+                      onClick={() => void handleRewrite(opt.id)}
+                      className="tactile-press inline-flex cursor-pointer items-center gap-1 rounded-md bg-[var(--tint-subtle)] px-2 py-1 text-[11px] font-medium text-foreground hover:bg-[var(--tint-hover)] disabled:opacity-45"
+                    >
+                      <Icon
+                        icon={rewritingMode === opt.id ? Loading03Icon : SparklesIcon}
+                        className={cn("size-3", rewritingMode === opt.id && "animate-spin-snappy")}
+                      />
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="flex flex-col gap-2">
@@ -579,6 +657,64 @@ export const RightInspector = React.memo(function RightInspector({
 
         {/* ---- MEDIA TAB ---- */}
         <TabsPanel value="media" className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
+          <input
+            ref={bgFileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            className="hidden"
+            onChange={(e) => void handleFileInput(e, "background")}
+          />
+          <input
+            ref={overlayFileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            className="hidden"
+            onChange={(e) => void handleFileInput(e, "overlay")}
+          />
+
+          {/* Quick Local Upload + AI Photo Generate */}
+          <div className="flex flex-col gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Slide Background
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={uploadingPhoto}
+                onClick={() => bgFileInputRef.current?.click()}
+              >
+                <Icon
+                  icon={uploadingPhoto ? Loading03Icon : Upload04Icon}
+                  className={cn(uploadingPhoto && "animate-spin-snappy")}
+                />
+                Upload Photo
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={generatingImg}
+                onClick={async () => {
+                  setGeneratingImg(true);
+                  try {
+                    await onGenerateSlideImage();
+                  } finally {
+                    setGeneratingImg(false);
+                  }
+                }}
+              >
+                <Icon
+                  icon={generatingImg ? Loading03Icon : SparklesIcon}
+                  className={cn(generatingImg && "animate-spin-snappy")}
+                />
+                AI Photo
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Tip: drag any photo from Finder straight onto the canvas.
+            </p>
+          </div>
+
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between text-[13px]">
               <span className="text-muted-foreground">Readability Scrim</span>
@@ -607,6 +743,99 @@ export const RightInspector = React.memo(function RightInspector({
               value={[slide.exposureBoost ?? 1]}
               onValueChange={([v]) => onUpdateSlide({ exposureBoost: v })}
             />
+          </div>
+
+          <Separator />
+
+          {/* Floating Image Overlays (Product Screenshots / Stickers) */}
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Overlays ({slide.overlays?.length ?? 0})
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={uploadingOverlay}
+                onClick={() => overlayFileInputRef.current?.click()}
+              >
+                <Icon
+                  icon={uploadingOverlay ? Loading03Icon : Add01Icon}
+                  className={cn(uploadingOverlay && "animate-spin-snappy")}
+                />
+                Add Screenshot
+              </Button>
+            </div>
+
+            {(slide.overlays?.length ?? 0) > 0 && (
+              <div className="surface-well flex flex-col gap-3 rounded-xl p-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {slide.overlays.map((ov, idx) => (
+                    <button
+                      key={ov.id}
+                      type="button"
+                      onClick={() => onSelectOverlay(ov.id)}
+                      className={cn(
+                        "tactile-press cursor-pointer rounded-md px-2 py-1 text-xs font-medium",
+                        activeOverlay?.id === ov.id
+                          ? "bg-[var(--tint-active)] text-foreground ring-1 ring-emerald-400/70"
+                          : "bg-[var(--tint-subtle)] text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      Overlay {idx + 1}
+                    </button>
+                  ))}
+                  {activeOverlay && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="ml-auto h-7 gap-1 px-2 text-xs hover:text-red-500"
+                      onClick={() => onDeleteOverlay(activeOverlay.id)}
+                    >
+                      <Icon icon={Delete02Icon} className="size-3.5" />
+                      Remove
+                    </Button>
+                  )}
+                </div>
+
+                {activeOverlay && (
+                  <>
+                    <SliderField
+                      label="Overlay Width"
+                      value={activeOverlay.width}
+                      min={12}
+                      max={85}
+                      step={1}
+                      format={(v) => `${Math.round(v)}%`}
+                      parse={(raw) => Number.parseFloat(raw)}
+                      onChange={(v) => onUpdateOverlay(activeOverlay.id, { width: v })}
+                    />
+                    <SliderField
+                      label="Corner Radius"
+                      value={activeOverlay.borderRadius}
+                      min={0}
+                      max={48}
+                      step={2}
+                      format={(v) => `${Math.round(v)}px`}
+                      parse={(raw) => Number.parseFloat(raw)}
+                      onChange={(v) => onUpdateOverlay(activeOverlay.id, { borderRadius: v })}
+                    />
+                    <div className="flex items-center justify-between text-[13px]">
+                      <span className="text-muted-foreground">Drop Shadow</span>
+                      <Switch
+                        checked={activeOverlay.shadow}
+                        onCheckedChange={(v) =>
+                          onUpdateOverlay(activeOverlay.id, { shadow: Boolean(v) })
+                        }
+                        className="uisdk-switch"
+                      >
+                        <SwitchThumb className="uisdk-switch-thumb" />
+                      </Switch>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
           </div>
 
           <Separator />
@@ -690,25 +919,41 @@ export const RightInspector = React.memo(function RightInspector({
             </span>
             <div className="grid grid-cols-3 gap-2">
               {assets.slice(0, 18).map((ast) => (
-                <button
+                <div
                   key={ast.id}
-                  type="button"
-                  onClick={() => onApplyImageAsset(ast)}
                   className={cn(
-                    "perf-grid-item tactile-hover-lift tactile-press relative aspect-[9/14] overflow-hidden rounded-lg bg-muted ring-1 cursor-pointer",
+                    "perf-grid-item group relative aspect-[9/14] overflow-hidden rounded-lg bg-muted ring-1",
                     slide.imageAssetId === ast.id
                       ? "ring-2 ring-foreground"
                       : "ring-border hover:ring-ring",
                   )}
                 >
-                  <img
-                    src={studioApi.assetFileUrl(ast.id)}
-                    alt={ast.alt ?? ast.filename}
-                    className="size-full object-cover"
-                    loading="lazy"
-                    decoding="async"
-                  />
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => onApplyImageAsset(ast)}
+                    title="Set as slide background"
+                    className="tactile-press size-full cursor-pointer"
+                  >
+                    <img
+                      src={studioApi.assetFileUrl(ast.id)}
+                      alt={ast.alt ?? ast.filename}
+                      className="size-full object-cover"
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onAddOverlayAsset(ast);
+                    }}
+                    title="Place as floating overlay"
+                    className="absolute right-1 bottom-1 cursor-pointer rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white opacity-0 backdrop-blur-sm transition-opacity duration-150 group-hover:opacity-100 hover:bg-black"
+                  >
+                    + Overlay
+                  </button>
+                </div>
               ))}
             </div>
           </div>
