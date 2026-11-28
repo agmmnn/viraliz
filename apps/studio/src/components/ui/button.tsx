@@ -4,7 +4,7 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "tactile-press inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 cursor-pointer select-none",
+  "tactile-press inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg text-[13px] font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 select-none",
   {
     variants: {
       variant: {
@@ -20,11 +20,11 @@ const buttonVariants = cva(
           "bg-red-500/12 text-red-600 shadow-[0_0_0_1px_rgba(220,38,38,0.22)] hover:bg-red-500/20 dark:bg-destructive/15 dark:text-red-400 dark:shadow-[inset_0_1px_0_rgba(255,120,120,0.12),0_0_0_1px_rgba(229,72,77,0.28)] dark:hover:bg-destructive/25",
       },
       size: {
-        default: "h-10 px-4",
-        sm: "h-9 px-3.5 text-[13px]",
-        lg: "h-11 px-5 text-[15px]",
-        icon: "size-10",
-        "icon-sm": "size-8",
+        default: "h-8 px-3.5",
+        sm: "h-7 px-2.5 text-xs",
+        lg: "h-9 px-4 text-sm",
+        icon: "size-8",
+        "icon-sm": "size-7",
       },
     },
     defaultVariants: {

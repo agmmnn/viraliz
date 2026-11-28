@@ -173,12 +173,12 @@ export const LibraryView = React.memo(function LibraryView({
   };
 
   return (
-    <div className="stage-ambient flex flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-8 py-7">
+    <div className="stage-ambient flex flex-1 flex-col overflow-y-auto overscroll-contain">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-7 py-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-lg font-semibold tracking-tight">Brand Library & Audio Engine</h1>
-            <p className="text-sm text-muted-foreground">
+            <h1 className="text-base font-semibold tracking-tight">Brand Library & Audio Engine</h1>
+            <p className="text-xs text-muted-foreground">
               Manage onboarded consumer apps, creator voice personas, and beat-synced TikTok sounds.
             </p>
           </div>
@@ -191,13 +191,13 @@ export const LibraryView = React.memo(function LibraryView({
             className="uisdk-segmented"
           >
             <SegmentedControlIndicator className="uisdk-segmented-indicator" />
-            <SegmentedControlItem value="products" className="uisdk-segmented-item">
+            <SegmentedControlItem value="products" className="uisdk-segmented-item tabular-nums">
               Products ({products.length})
             </SegmentedControlItem>
-            <SegmentedControlItem value="personas" className="uisdk-segmented-item">
+            <SegmentedControlItem value="personas" className="uisdk-segmented-item tabular-nums">
               Personas ({personas.length})
             </SegmentedControlItem>
-            <SegmentedControlItem value="sounds" className="uisdk-segmented-item">
+            <SegmentedControlItem value="sounds" className="uisdk-segmented-item tabular-nums">
               Sounds & Beats ({sounds.length})
             </SegmentedControlItem>
           </SegmentedControl>
@@ -205,18 +205,18 @@ export const LibraryView = React.memo(function LibraryView({
 
         {/* ---- PRODUCTS SECTION ---- */}
         {section === "products" && (
-          <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-4">
             <form
               onSubmit={handleOnboardUrl}
-              className="surface-card flex flex-col gap-4 rounded-2xl p-6"
+              className="flex flex-col gap-3.5 rounded-xl border border-border bg-card/85 p-5"
             >
               <div className="flex items-center gap-3">
-                <div className="flex size-10 items-center justify-center rounded-xl bg-[var(--tint-hover)] text-foreground">
-                  <Icon icon={Globe02Icon} className="size-5" />
+                <div className="flex size-9 items-center justify-center rounded-lg border border-border bg-background text-foreground">
+                  <Icon icon={Globe02Icon} className="size-4" />
                 </div>
                 <div>
-                  <h2 className="text-[15px] font-semibold">One-Click App Store / Website Onboarding</h2>
-                  <p className="text-sm text-muted-foreground">
+                  <h2 className="text-sm font-semibold">One-Click App Store / Website Onboarding</h2>
+                  <p className="text-xs text-muted-foreground">
                     Paste any App Store or website link. Viraliz fetches metadata, screenshots, niche, and value props automatically.
                   </p>
                 </div>
@@ -227,6 +227,9 @@ export const LibraryView = React.memo(function LibraryView({
                   <Input
                     value={onboardUrl}
                     onChange={(e) => setOnboardUrl(e.target.value)}
+                    spellCheck={false}
+                    autoCorrect="off"
+                    autoCapitalize="off"
                     placeholder="https://apps.apple.com/us/app/..."
                     required
                   />
@@ -261,15 +264,15 @@ export const LibraryView = React.memo(function LibraryView({
               </div>
             </form>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
               {products.map((prod) => (
                 <div
                   key={prod.id}
-                  className="surface-card flex flex-col justify-between gap-3 rounded-2xl p-5"
+                  className="flex flex-col justify-between gap-2.5 rounded-xl border border-border bg-card/85 p-4"
                 >
                   <div className="flex flex-col gap-2">
                     <div className="flex items-start justify-between gap-2">
-                      <h3 className="text-[15px] font-semibold text-foreground">{prod.name}</h3>
+                      <h3 className="text-sm font-semibold text-foreground">{prod.name}</h3>
                       <Button
                         size="icon-sm"
                         variant="ghost"
@@ -288,7 +291,9 @@ export const LibraryView = React.memo(function LibraryView({
                       <Badge variant="secondary">{prod.mentionMode}</Badge>
                     </div>
                     {prod.url && (
-                      <p className="truncate text-xs text-muted-foreground">{prod.url}</p>
+                      <p className="selectable truncate font-mono text-[11px] text-muted-foreground">
+                        {prod.url}
+                      </p>
                     )}
                   </div>
                 </div>
@@ -299,18 +304,18 @@ export const LibraryView = React.memo(function LibraryView({
 
         {/* ---- PERSONAS SECTION ---- */}
         {section === "personas" && (
-          <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-4">
             <form
               onSubmit={handleCreatePersona}
-              className="surface-card flex flex-col gap-4 rounded-2xl p-6"
+              className="flex flex-col gap-3.5 rounded-xl border border-border bg-card/85 p-5"
             >
               <div className="flex items-center gap-3">
-                <div className="flex size-10 items-center justify-center rounded-xl bg-[var(--tint-hover)] text-foreground">
-                  <Icon icon={UserCircleIcon} className="size-5" />
+                <div className="flex size-9 items-center justify-center rounded-lg border border-border bg-background text-foreground">
+                  <Icon icon={UserCircleIcon} className="size-4" />
                 </div>
                 <div>
-                  <h2 className="text-[15px] font-semibold">Create Creator Persona</h2>
-                  <p className="text-sm text-muted-foreground">
+                  <h2 className="text-sm font-semibold">Create Creator Persona</h2>
+                  <p className="text-xs text-muted-foreground">
                     Lock in a repeatable human voice, TikTok text style, and product association for batch generation.
                   </p>
                 </div>
@@ -329,6 +334,9 @@ export const LibraryView = React.memo(function LibraryView({
                   <Input
                     value={personaNiche}
                     onChange={(e) => setPersonaNiche(e.target.value)}
+                    spellCheck={false}
+                    autoCorrect="off"
+                    autoCapitalize="off"
                     placeholder="Niche"
                   />
                 </div>
@@ -395,21 +403,21 @@ export const LibraryView = React.memo(function LibraryView({
             </form>
 
             {personas.length === 0 ? (
-              <div className="surface-well flex flex-col items-center gap-2 rounded-2xl p-10 text-center">
-                <p className="text-sm text-muted-foreground">
+              <div className="surface-well flex flex-col items-center gap-2 rounded-xl border border-border p-8 text-center">
+                <p className="text-xs text-muted-foreground">
                   No creator personas yet. Add one above to reuse consistent voice & typography across decks.
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
                 {personas.map((per) => (
                   <div
                     key={per.id}
-                    className="surface-card flex flex-col justify-between gap-3 rounded-2xl p-5"
+                    className="flex flex-col justify-between gap-2.5 rounded-xl border border-border bg-card/85 p-4"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <h3 className="text-[15px] font-semibold">{per.name}</h3>
+                        <h3 className="text-sm font-semibold">{per.name}</h3>
                         <span className="text-xs text-muted-foreground">{per.niche}</span>
                       </div>
                       <Button
@@ -428,7 +436,9 @@ export const LibraryView = React.memo(function LibraryView({
                     <div className="flex flex-wrap gap-1.5">
                       <Badge variant="default">{per.voiceProfile}</Badge>
                       <Badge variant="secondary">{per.textStyle}</Badge>
-                      <Badge variant="secondary">{per.defaultWidthPct}% col</Badge>
+                      <Badge variant="secondary" className="tabular-nums">
+                        {per.defaultWidthPct}% col
+                      </Badge>
                     </div>
                   </div>
                 ))}
@@ -439,27 +449,30 @@ export const LibraryView = React.memo(function LibraryView({
 
         {/* ---- SOUNDS & VISUAL BEAT-SYNC TIMELINE ---- */}
         {section === "sounds" && (
-          <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-4">
             {/* Direct TikTok Sound Extractor */}
             <form
               onSubmit={handleImportSoundUrl}
-              className="surface-card flex flex-col gap-4 rounded-2xl p-6"
+              className="flex flex-col gap-3.5 rounded-xl border border-border bg-card/85 p-5"
             >
               <div className="flex items-center gap-3">
-                <div className="flex size-10 items-center justify-center rounded-xl bg-[var(--tint-hover)] text-foreground">
-                  <Icon icon={MusicNote03Icon} className="size-5" />
+                <div className="flex size-9 items-center justify-center rounded-lg border border-border bg-background text-foreground">
+                  <Icon icon={MusicNote03Icon} className="size-4" />
                 </div>
                 <div>
-                  <h2 className="text-[15px] font-semibold">Import Trending Sound from TikTok Link</h2>
-                  <p className="text-sm text-muted-foreground">
+                  <h2 className="text-sm font-semibold">Import Trending Sound from TikTok Link</h2>
+                  <p className="text-xs text-muted-foreground">
                     Paste any TikTok video or photo link. Viraliz extracts the MP3 locally and detects BPM downbeats automatically.
                   </p>
                 </div>
               </div>
-              <div className="flex flex-col gap-3 sm:flex-row">
+              <div className="flex flex-col gap-2.5 sm:flex-row">
                 <Input
                   value={soundImportUrl}
                   onChange={(e) => setSoundImportUrl(e.target.value)}
+                  spellCheck={false}
+                  autoCorrect="off"
+                  autoCapitalize="off"
                   placeholder="https://www.tiktok.com/@creator/video/... or vm.tiktok.com/..."
                   required
                 />
@@ -475,17 +488,17 @@ export const LibraryView = React.memo(function LibraryView({
 
             {/* Visual Beat-Sync Timeline Card */}
             {beatResult && (
-              <div className="surface-card flex flex-col gap-4 rounded-2xl p-6">
+              <div className="flex flex-col gap-3.5 rounded-xl border border-border bg-card/85 p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <div className="flex size-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                      <Icon icon={AudioWave01Icon} className="size-5" />
+                    <div className="flex size-9 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                      <Icon icon={AudioWave01Icon} className="size-4" />
                     </div>
                     <div>
-                      <h2 className="text-[15px] font-semibold">
+                      <h2 className="text-sm font-semibold">
                         Beat-Sync Timeline · {beatResult.sound.title}
                       </h2>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-xs text-muted-foreground tabular-nums">
                         {Math.round(beatResult.plan.estimatedBpm)} BPM ·{" "}
                         {beatResult.plan.beatsDetected} detected beats · Avg cut error{" "}
                         {beatResult.plan.avgBeatErrorMs}ms · Total{" "}
@@ -543,21 +556,21 @@ export const LibraryView = React.memo(function LibraryView({
             )}
 
             {sounds.length === 0 ? (
-              <div className="surface-well flex flex-col items-center gap-2 rounded-2xl p-10 text-center">
+              <div className="surface-well flex flex-col items-center gap-2 rounded-xl border border-border p-8 text-center">
                 <Icon icon={MusicNote03Icon} className="size-6 text-muted-foreground" />
-                <p className="text-sm text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   No saved TikTok sounds yet. Run Explore Live on any niche to automatically capture & BPM-analyze trending sounds.
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                 {sounds.map((snd) => {
                   const isPlaying = playingSoundId === snd.id;
                   const isAttached = activeSlideshow?.music?.id === snd.musicId;
                   return (
                     <div
                       key={snd.id}
-                      className="surface-card flex items-center justify-between gap-3 rounded-2xl p-4"
+                      className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card/85 p-3.5"
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <Button
@@ -570,18 +583,22 @@ export const LibraryView = React.memo(function LibraryView({
                           <Icon icon={isPlaying ? PauseIcon : PlayIcon} />
                         </Button>
                         <div className="min-w-0">
-                          <h3 className="truncate text-sm font-semibold text-foreground">
+                          <h3 className="truncate text-[13px] font-semibold text-foreground">
                             {snd.title}
                           </h3>
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                             {snd.author && (
                               <span className="text-xs text-muted-foreground">{snd.author}</span>
                             )}
                             {snd.bpm && (
-                              <Badge variant="secondary">{Math.round(snd.bpm)} BPM</Badge>
+                              <Badge variant="secondary" className="tabular-nums">
+                                {Math.round(snd.bpm)} BPM
+                              </Badge>
                             )}
                             {snd.durationSec && (
-                              <Badge variant="secondary">{Math.round(snd.durationSec)}s</Badge>
+                              <Badge variant="secondary" className="tabular-nums">
+                                {Math.round(snd.durationSec)}s
+                              </Badge>
                             )}
                           </div>
                         </div>

@@ -28,6 +28,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { studioApi } from "@/lib/api";
+import { isModKey } from "@/lib/platform";
 import type { Product, TextStyle, VoiceProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -214,6 +215,7 @@ export function OnboardingModal({
               <img
                 src="/logo-mark.png"
                 alt=""
+                draggable={false}
                 className="size-7 rounded-lg object-contain shadow-[0_2px_8px_rgba(0,0,0,0.4)]"
               />
               <DialogTitle>Quick Setup Wizard</DialogTitle>
@@ -243,7 +245,19 @@ export function OnboardingModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="mt-4 flex flex-col gap-4">
+        <form
+          className="mt-4 flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (step === 1) {
+              if (canProceedStep1) setStep(2);
+            } else if (step === 2) {
+              setStep(3);
+            } else if (!busy) {
+              void handleFinish();
+            }
+          }}
+        >
           {/* ---- STEP 1: TOPIC OR PRODUCT URL ---- */}
           {step === 1 && (
             <>
@@ -252,7 +266,7 @@ export function OnboardingModal({
                   type="button"
                   onClick={() => setSourceKind("topic")}
                   className={cn(
-                    "tactile-press flex cursor-pointer items-center gap-3 rounded-xl p-3.5 text-left",
+                    "tactile-press flex items-center gap-3 rounded-xl p-3.5 text-left",
                     sourceKind === "topic"
                       ? "bg-[var(--tint-active)] ring-2 ring-sky-400/80"
                       : "surface-well hover:bg-[var(--tint-hover)]",
@@ -268,7 +282,7 @@ export function OnboardingModal({
                   type="button"
                   onClick={() => setSourceKind("url")}
                   className={cn(
-                    "tactile-press flex cursor-pointer items-center gap-3 rounded-xl p-3.5 text-left",
+                    "tactile-press flex items-center gap-3 rounded-xl p-3.5 text-left",
                     sourceKind === "url"
                       ? "bg-[var(--tint-active)] ring-2 ring-sky-400/80"
                       : "surface-well hover:bg-[var(--tint-hover)]",
@@ -287,6 +301,12 @@ export function OnboardingModal({
                   <Textarea
                     value={topic}
                     onChange={(e) => setTopic(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && isModKey(e) && canProceedStep1) {
+                        e.preventDefault();
+                        setStep(2);
+                      }
+                    }}
                     placeholder="e.g. turning saved workout clips into an editable gym split..."
                     className="min-h-[84px]"
                   />
@@ -296,7 +316,7 @@ export function OnboardingModal({
                         key={q.label}
                         type="button"
                         onClick={() => setTopic(q.topic)}
-                        className="tactile-press cursor-pointer rounded-full bg-[var(--tint-subtle)] px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-[var(--tint-hover)] hover:text-foreground"
+                        className="tactile-press rounded-full bg-[var(--tint-subtle)] px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-[var(--tint-hover)] hover:text-foreground"
                       >
                         {q.label}
                       </button>
@@ -308,6 +328,9 @@ export function OnboardingModal({
                   <Input
                     value={productUrl}
                     onChange={(e) => setProductUrl(e.target.value)}
+                    spellCheck={false}
+                    autoCorrect="off"
+                    autoCapitalize="off"
                     placeholder="https://apps.apple.com/us/app/... or https://yourapp.com"
                   />
                   <Input
@@ -380,7 +403,7 @@ export function OnboardingModal({
                       type="button"
                       onClick={() => setPresetId(preset.id)}
                       className={cn(
-                        "tactile-press flex cursor-pointer flex-col overflow-hidden rounded-2xl text-left transition-shadow duration-150",
+                        "tactile-press flex flex-col overflow-hidden rounded-2xl text-left transition-shadow duration-150",
                         selected
                           ? "ring-2 ring-sky-400 shadow-[0_8px_24px_rgba(56,189,248,0.18)]"
                           : "surface-card ring-1 ring-border hover:ring-foreground/30",
@@ -431,7 +454,7 @@ export function OnboardingModal({
                   type="button"
                   onClick={() => setDeckFormat("micro-loop")}
                   className={cn(
-                    "tactile-press flex cursor-pointer flex-col gap-2 rounded-2xl p-4 text-left",
+                    "tactile-press flex flex-col gap-2 rounded-2xl p-4 text-left",
                     deckFormat === "micro-loop"
                       ? "bg-[var(--tint-active)] ring-2 ring-sky-400/80"
                       : "surface-well hover:bg-[var(--tint-hover)]",
@@ -449,7 +472,7 @@ export function OnboardingModal({
                   type="button"
                   onClick={() => setDeckFormat("slideshow")}
                   className={cn(
-                    "tactile-press flex cursor-pointer flex-col gap-2 rounded-2xl p-4 text-left",
+                    "tactile-press flex flex-col gap-2 rounded-2xl p-4 text-left",
                     deckFormat === "slideshow"
                       ? "bg-[var(--tint-active)] ring-2 ring-sky-400/80"
                       : "surface-well hover:bg-[var(--tint-hover)]",
@@ -489,16 +512,12 @@ export function OnboardingModal({
             )}
 
             {step < 3 ? (
-              <Button
-                type="button"
-                disabled={step === 1 && !canProceedStep1}
-                onClick={() => setStep((s) => (s === 1 ? 2 : 3))}
-              >
+              <Button type="submit" disabled={step === 1 && !canProceedStep1}>
                 Continue
                 <Icon icon={ArrowRight01Icon} />
               </Button>
             ) : (
-              <Button type="button" disabled={busy} onClick={() => void handleFinish()}>
+              <Button type="submit" disabled={busy}>
                 {busy ? (
                   <Icon icon={Loading03Icon} className="animate-spin-snappy" />
                 ) : (
@@ -508,7 +527,7 @@ export function OnboardingModal({
               </Button>
             )}
           </div>
-        </div>
+        </form>
       </DialogContent>
     </Dialog>
   );

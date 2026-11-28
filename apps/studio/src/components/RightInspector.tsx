@@ -183,6 +183,10 @@ function SliderField({
         <span className="text-muted-foreground">{label}</span>
         <input
           aria-label={label}
+          autoComplete="off"
+          spellCheck={false}
+          autoCorrect="off"
+          autoCapitalize="off"
           value={draft ?? format(value)}
           onFocus={(e) => {
             setDraft(format(value));
@@ -197,7 +201,7 @@ function SliderField({
               (e.target as HTMLInputElement).blur();
             }
           }}
-          className="w-16 rounded-md bg-transparent px-1.5 py-0.5 text-right font-mono text-foreground tabular-nums hover:bg-[var(--tint-subtle)] focus:bg-[var(--tint-subtle)] focus:outline-none focus:ring-1 focus:ring-ring"
+          className="w-16 rounded-md bg-transparent px-1.5 py-0.5 text-right font-mono text-foreground tabular-nums hover:bg-[var(--tint-subtle)] focus:bg-[var(--tint-subtle)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         />
       </div>
       <Slider min={min} max={max} step={step} value={[value]} onValueChange={([v]) => onChange(v)} />
@@ -338,15 +342,15 @@ export const RightInspector = React.memo(function RightInspector({
   if (!slide) return null;
 
   return (
-    <aside className="surface-panel flex h-full w-[368px] shrink-0 flex-col border-l border-border">
+    <aside className="surface-panel flex h-full w-[356px] shrink-0 flex-col border-l border-border">
       <Tabs
         value={tab}
         onValueChange={(v) => {
           if (v === "text" || v === "media" || v === "deck") onTabChange(v);
         }}
-        className="flex h-full flex-col"
+        className="flex h-full min-h-0 flex-col"
       >
-        <div className="p-3.5">
+        <div className="p-3">
           <TabsList className="uisdk-tabs-list">
             <TabsIndicator className="uisdk-tabs-indicator" />
             <TabsTab value="text" className="uisdk-tabs-tab">
@@ -367,9 +371,9 @@ export const RightInspector = React.memo(function RightInspector({
         <Separator />
 
         {/* ---- TEXT TAB ---- */}
-        <TabsPanel value="text" className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
+        <TabsPanel value="text" className="flex flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-3.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground tabular-nums">
               Text ({slide.texts.length})
             </span>
             <Button size="sm" variant="secondary" onClick={onAddTextBlock}>
@@ -387,7 +391,7 @@ export const RightInspector = React.memo(function RightInspector({
                   onClick={() => onSelectBlock(tb.id)}
                   title={tb.text}
                   className={cn(
-                    "tactile-press max-w-full cursor-pointer truncate rounded-lg px-2.5 py-1.5 text-xs font-medium",
+                    "tactile-press max-w-full truncate rounded-lg px-2.5 py-1.5 text-xs font-medium",
                     activeBlock?.id === tb.id
                       ? "bg-[var(--tint-active)] text-foreground ring-1 ring-sky-400/70"
                       : "bg-[var(--tint-subtle)] text-muted-foreground hover:text-foreground",
@@ -437,7 +441,7 @@ export const RightInspector = React.memo(function RightInspector({
                       type="button"
                       disabled={Boolean(rewritingMode) || loadingHooks || !activeBlock.text.trim()}
                       onClick={() => void handleRewrite(opt.id)}
-                      className="tactile-press inline-flex cursor-pointer items-center gap-1 rounded-md bg-[var(--tint-subtle)] px-2 py-1 text-[11px] font-medium text-foreground hover:bg-[var(--tint-hover)] disabled:opacity-45"
+                      className="tactile-press inline-flex items-center gap-1 rounded-md bg-[var(--tint-subtle)] px-2 py-1 text-[11px] font-medium text-foreground hover:bg-[var(--tint-hover)] disabled:opacity-45"
                     >
                       <Icon
                         icon={rewritingMode === opt.id ? Loading03Icon : SparklesIcon}
@@ -450,7 +454,7 @@ export const RightInspector = React.memo(function RightInspector({
                     type="button"
                     disabled={Boolean(rewritingMode) || loadingHooks}
                     onClick={() => void handleLoadHooks()}
-                    className="tactile-press inline-flex cursor-pointer items-center gap-1 rounded-md bg-sky-500/12 px-2 py-1 text-[11px] font-medium text-sky-700 hover:bg-sky-500/20 disabled:opacity-45 dark:text-sky-300"
+                    className="tactile-press inline-flex items-center gap-1 rounded-md bg-sky-500/12 px-2 py-1 text-[11px] font-medium text-sky-700 hover:bg-sky-500/20 disabled:opacity-45 dark:text-sky-300"
                   >
                     <Icon
                       icon={loadingHooks ? Loading03Icon : MagicWand01Icon}
@@ -468,7 +472,7 @@ export const RightInspector = React.memo(function RightInspector({
                       <button
                         type="button"
                         onClick={() => setHookVariants([])}
-                        className="cursor-pointer text-[11px] text-muted-foreground hover:text-foreground"
+                        className="text-[11px] text-muted-foreground hover:text-foreground"
                       >
                         Dismiss
                       </button>
@@ -481,7 +485,7 @@ export const RightInspector = React.memo(function RightInspector({
                           onUpdateBlock(activeBlock.id, { text: hv.text });
                           setHookVariants([]);
                         }}
-                        className="tactile-press flex cursor-pointer flex-col gap-0.5 rounded-lg bg-background/70 px-2.5 py-2 text-left ring-1 ring-border hover:ring-sky-400/70"
+                        className="tactile-press flex flex-col gap-0.5 rounded-lg bg-background/70 px-2.5 py-2 text-left ring-1 ring-border hover:ring-sky-400/70"
                       >
                         <span className="text-[11px] font-semibold text-sky-600 dark:text-sky-400">
                           {hv.formula}
@@ -510,7 +514,7 @@ export const RightInspector = React.memo(function RightInspector({
                           })
                         }
                         className={cn(
-                          "tactile-press flex cursor-pointer flex-col items-center gap-1 rounded-lg p-1 pb-1.5",
+                          "tactile-press flex flex-col items-center gap-1 rounded-lg p-1 pb-1.5",
                           selected
                             ? "ring-2 ring-sky-400"
                             : "ring-1 ring-[var(--border)] hover:ring-foreground/25",
@@ -583,7 +587,7 @@ export const RightInspector = React.memo(function RightInspector({
                       aria-pressed={activeBlock.color.toLowerCase() === hex}
                       onClick={() => onUpdateBlock(activeBlock.id, { color: hex })}
                       className={cn(
-                        "tactile-hover-scale tactile-press size-6 shrink-0 cursor-pointer rounded-full",
+                        "tactile-hover-scale tactile-press size-6 shrink-0 rounded-full",
                         activeBlock.color.toLowerCase() === hex
                           ? "ring-2 ring-sky-400 ring-offset-2 ring-offset-background"
                           : "ring-1 ring-foreground/20",
@@ -594,7 +598,7 @@ export const RightInspector = React.memo(function RightInspector({
                   <label
                     title="Custom color"
                     className={cn(
-                      "tactile-hover-scale relative size-6 shrink-0 cursor-pointer overflow-hidden rounded-full",
+                      "tactile-hover-scale relative size-6 shrink-0 overflow-hidden rounded-full",
                       COLOR_SWATCHES.includes(activeBlock.color.toLowerCase())
                         ? "ring-1 ring-foreground/20"
                         : "ring-2 ring-sky-400 ring-offset-2 ring-offset-background",
@@ -610,7 +614,7 @@ export const RightInspector = React.memo(function RightInspector({
                       aria-label="Custom color"
                       value={/^#[0-9a-f]{6}$/i.test(activeBlock.color) ? activeBlock.color : "#ffffff"}
                       onChange={(e) => onUpdateBlock(activeBlock.id, { color: e.target.value })}
-                      className="absolute inset-0 size-full cursor-pointer opacity-0"
+                      className="absolute inset-0 size-full opacity-0"
                     />
                   </label>
                 </div>
@@ -635,7 +639,7 @@ export const RightInspector = React.memo(function RightInspector({
                         aria-pressed={activeBlock.align === v}
                         onClick={() => onUpdateBlock(activeBlock.id, { align: v })}
                         className={cn(
-                          "tactile-press flex h-8 cursor-pointer items-center justify-center rounded-md",
+                          "tactile-press flex h-7 items-center justify-center rounded-md",
                           activeBlock.align === v
                             ? "bg-[var(--tint-active)] text-foreground"
                             : "text-muted-foreground hover:text-foreground",
@@ -660,7 +664,7 @@ export const RightInspector = React.memo(function RightInspector({
                           aria-pressed={active}
                           onClick={() => onUpdateBlock(activeBlock.id, { x: 50, y: p.y })}
                           className={cn(
-                            "tactile-press flex h-8 cursor-pointer items-center justify-center rounded-md text-xs font-medium",
+                            "tactile-press flex h-7 items-center justify-center rounded-md text-xs font-medium",
                             active
                               ? "bg-[var(--tint-active)] text-foreground"
                               : "text-muted-foreground hover:text-foreground",
@@ -733,7 +737,7 @@ export const RightInspector = React.memo(function RightInspector({
         </TabsPanel>
 
         {/* ---- MEDIA TAB ---- */}
-        <TabsPanel value="media" className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
+        <TabsPanel value="media" className="flex flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-3.5">
           <input
             ref={bgFileInputRef}
             type="file"
@@ -827,7 +831,7 @@ export const RightInspector = React.memo(function RightInspector({
           {/* Floating Image Overlays (Product Screenshots / Stickers) */}
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground tabular-nums">
                 Overlays ({slide.overlays?.length ?? 0})
               </span>
               <Button
@@ -853,7 +857,7 @@ export const RightInspector = React.memo(function RightInspector({
                       type="button"
                       onClick={() => onSelectOverlay(ov.id)}
                       className={cn(
-                        "tactile-press cursor-pointer rounded-md px-2 py-1 text-xs font-medium",
+                        "tactile-press rounded-md px-2 py-1 text-xs font-medium",
                         activeOverlay?.id === ov.id
                           ? "bg-[var(--tint-active)] text-foreground ring-1 ring-emerald-400/70"
                           : "bg-[var(--tint-subtle)] text-muted-foreground hover:text-foreground",
@@ -952,11 +956,14 @@ export const RightInspector = React.memo(function RightInspector({
               <Input
                 value={pinQuery}
                 onChange={(e) => setPinQuery(e.target.value)}
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="off"
                 placeholder="e.g. cozy desk matcha"
               />
               <Button type="submit" size="icon" variant="secondary" disabled={searchingPins}>
                 {searchingPins ? (
-                  <Icon icon={Loading03Icon} className="animate-spin" />
+                  <Icon icon={Loading03Icon} className="animate-spin-snappy" />
                 ) : (
                   <Icon icon={Search01Icon} />
                 )}
@@ -972,11 +979,12 @@ export const RightInspector = React.memo(function RightInspector({
                   type="button"
                   disabled={downloadingPinId === cand.id}
                   onClick={() => void handlePickCandidate(cand)}
-                  className="perf-grid-item tactile-hover-lift tactile-press group relative aspect-[9/14] overflow-hidden rounded-lg bg-muted ring-1 ring-border cursor-pointer"
+                  className="perf-grid-item tactile-hover-lift tactile-press group relative aspect-[9/14] overflow-hidden rounded-lg bg-muted ring-1 ring-border"
                 >
                   <img
                     src={cand.thumbUrl}
                     alt={cand.alt}
+                    draggable={false}
                     className="size-full object-cover"
                     loading="lazy"
                     decoding="async"
@@ -995,7 +1003,7 @@ export const RightInspector = React.memo(function RightInspector({
 
           {/* Local Library */}
           <div className="flex flex-col gap-2.5">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground tabular-nums">
               Local Library ({assets.length})
             </span>
             <div className="grid grid-cols-3 gap-2">
@@ -1013,11 +1021,12 @@ export const RightInspector = React.memo(function RightInspector({
                     type="button"
                     onClick={() => onApplyImageAsset(ast)}
                     title="Set as slide background"
-                    className="tactile-press size-full cursor-pointer"
+                    className="tactile-press size-full"
                   >
                     <img
                       src={studioApi.assetFileUrl(ast.id)}
                       alt={ast.alt ?? ast.filename}
+                      draggable={false}
                       className="size-full object-cover"
                       loading="lazy"
                       decoding="async"
@@ -1030,7 +1039,7 @@ export const RightInspector = React.memo(function RightInspector({
                       onAddOverlayAsset(ast);
                     }}
                     title="Place as floating overlay"
-                    className="absolute right-1 bottom-1 cursor-pointer rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white opacity-0 backdrop-blur-sm transition-opacity duration-150 group-hover:opacity-100 hover:bg-black"
+                    className="absolute right-1 bottom-1 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white opacity-0 backdrop-blur-sm transition-opacity duration-150 group-hover:opacity-100 hover:bg-black"
                   >
                     + Overlay
                   </button>
@@ -1041,7 +1050,7 @@ export const RightInspector = React.memo(function RightInspector({
         </TabsPanel>
 
         {/* ---- DECK TAB ---- */}
-        <TabsPanel value="deck" className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
+        <TabsPanel value="deck" className="flex flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-3.5">
           <div className="flex flex-col gap-2">
             <label className="text-[13px] font-medium text-muted-foreground">Deck Title</label>
             <Input
@@ -1068,6 +1077,9 @@ export const RightInspector = React.memo(function RightInspector({
             </label>
             <Input
               value={slideshow.hashtags.join(", ")}
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
               onChange={(e) =>
                 onUpdateDeckMeta({
                   hashtags: e.target.value
@@ -1154,7 +1166,7 @@ export const RightInspector = React.memo(function RightInspector({
                 Vision AI Deck QA
               </span>
               {deckReview && (
-                <Badge variant={deckReview.passed ? "success" : "warning"}>
+                <Badge variant={deckReview.passed ? "success" : "warning"} className="tabular-nums">
                   {deckReview.cohesionScore}/100
                 </Badge>
               )}
@@ -1173,7 +1185,9 @@ export const RightInspector = React.memo(function RightInspector({
             </Button>
             {deckReview && (
               <div className="surface-well flex flex-col gap-2 rounded-xl p-3">
-                <p className="text-xs leading-relaxed text-foreground">{deckReview.summary}</p>
+                <p className="selectable text-xs leading-relaxed text-foreground">
+                  {deckReview.summary}
+                </p>
                 {deckReview.slideFindings
                   .filter((f) => f.issues.length > 0 || f.recommendedAction !== "none")
                   .slice(0, 5)
@@ -1182,16 +1196,20 @@ export const RightInspector = React.memo(function RightInspector({
                       key={f.slideIndex}
                       type="button"
                       onClick={() => onSelectSlide(f.slideIndex)}
-                      className="tactile-press flex cursor-pointer flex-col gap-0.5 rounded-lg bg-background/70 px-2.5 py-2 text-left ring-1 ring-border hover:ring-sky-400/70"
+                      className="tactile-press flex flex-col gap-0.5 rounded-lg bg-background/70 px-2.5 py-2 text-left ring-1 ring-border hover:ring-sky-400/70"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold">Slide {f.slideIndex + 1}</span>
-                        <Badge variant="secondary" className="text-[10px]">
+                        <span className="text-xs font-semibold tabular-nums">
+                          Slide {f.slideIndex + 1}
+                        </span>
+                        <Badge variant="secondary" className="text-[10px] tabular-nums">
                           {f.recommendedAction !== "none" ? f.recommendedAction : `${f.score}/100`}
                         </Badge>
                       </div>
                       {f.issues[0] && (
-                        <span className="text-xs text-muted-foreground">{f.issues[0]}</span>
+                        <span className="selectable text-xs text-muted-foreground">
+                          {f.issues[0]}
+                        </span>
                       )}
                     </button>
                   ))}
@@ -1208,7 +1226,10 @@ export const RightInspector = React.memo(function RightInspector({
                 <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Anti-Slop Telemetry
                 </span>
-                <Badge variant={lint.score >= 90 ? "success" : lint.passed ? "warning" : "destructive"}>
+                <Badge
+                  variant={lint.score >= 90 ? "success" : lint.passed ? "warning" : "destructive"}
+                  className="tabular-nums"
+                >
                   {lint.score}/100
                 </Badge>
               </div>
@@ -1246,7 +1267,7 @@ export const RightInspector = React.memo(function RightInspector({
                       className="flex items-start gap-2.5 rounded-lg bg-amber-500/12 px-3 py-2.5 text-[13px] text-amber-900 dark:text-amber-200"
                     >
                       <Icon icon={Alert02Icon} className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                      <div className="flex flex-col gap-0.5">
+                      <div className="selectable flex flex-col gap-0.5">
                         <span className="font-medium">
                           {issue.location} · {issue.rule}
                         </span>
@@ -1281,6 +1302,7 @@ export const RightInspector = React.memo(function RightInspector({
                             ? "destructive"
                             : "warning"
                       }
+                      className="tabular-nums"
                     >
                       {job.status === "running" ? `${job.progress}%` : job.status}
                     </Badge>

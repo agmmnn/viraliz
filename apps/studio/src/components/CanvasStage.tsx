@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { studioApi } from "@/lib/api";
+import { isModKey } from "@/lib/platform";
 import type { ImageOverlay, Product, Slide, Slideshow, TextBlock } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -103,6 +104,28 @@ export const CanvasStage = React.memo(function CanvasStage({
   React.useEffect(() => {
     setEditingBlockId(null);
   }, [slideshow.id, slideIndex, viewMode]);
+
+  // Escape cancels an active canvas drag and restores the original iframe element coordinates
+  React.useEffect(() => {
+    if (!dragState) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      const selector =
+        dragState.kind === "text"
+          ? `.text-block[data-block-id="${CSS.escape(dragState.itemId)}"]`
+          : `.img-overlay[data-overlay-id="${CSS.escape(dragState.itemId)}"]`;
+      const liveEl = iframeRef.current?.contentDocument?.querySelector<HTMLElement>(selector);
+      if (liveEl) {
+        liveEl.style.left = `${dragState.origX}%`;
+        liveEl.style.top = `${dragState.origY}%`;
+      }
+      setDragState(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [dragState]);
 
   React.useEffect(() => {
     const el = stageRef.current;
@@ -448,7 +471,7 @@ export const CanvasStage = React.memo(function CanvasStage({
   return (
     <div
       ref={stageRef}
-      className="stage-ambient relative flex flex-1 flex-col items-center justify-center overflow-hidden select-none"
+      className="stage-ambient relative flex flex-1 flex-col items-center justify-center overflow-hidden overscroll-none select-none"
       onClick={() => {
         if (editingBlockId) commitInlineEdit();
         onSelectBlock(null);
@@ -672,6 +695,19 @@ export const CanvasStage = React.memo(function CanvasStage({
                           onSelectOverlay(null);
                           onSelectBlock(block.id);
                         }}
+                        onKeyDown={(e) => {
+                          if (isEditing) return;
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            startInlineEdit(block);
+                          } else if (e.key === " ") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onSelectOverlay(null);
+                            onSelectBlock(block.id);
+                          }
+                        }}
                         className={cn(
                           "group absolute rounded-xl transition-shadow duration-150",
                           isEditing ? "z-30 cursor-text" : "cursor-grab active:cursor-grabbing",
@@ -694,7 +730,7 @@ export const CanvasStage = React.memo(function CanvasStage({
                             onClick={(e) => e.stopPropagation()}
                             onKeyDown={(e) => {
                               e.stopPropagation();
-                              if (e.key === "Escape" || ((e.metaKey || e.ctrlKey) && e.key === "Enter")) {
+                              if (e.key === "Escape" || (isModKey(e) && e.key === "Enter")) {
                                 e.preventDefault();
                                 commitInlineEdit();
                               }

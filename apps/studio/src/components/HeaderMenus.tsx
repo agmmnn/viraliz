@@ -19,15 +19,14 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { studioApi } from "@/lib/api";
+import { formatShortcut, isEditableElement, MOD_KEY } from "@/lib/platform";
 import type { Slideshow } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+export { MOD_KEY };
 export type ThemePreference = "system" | "light" | "dark";
 
-const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-export const MOD_KEY = IS_MAC ? "⌘" : "Ctrl+";
-
-/** Minimal anchored popover: closes on outside click and Escape. */
+/** Minimal anchored popover: closes on outside click and Escape, restores trigger focus, supports menu arrow keys. */
 export function Popover({
   open,
   onClose,
@@ -56,6 +55,26 @@ export function Popover({
       if (e.key === "Escape") {
         e.stopPropagation();
         onClose();
+        const triggerBtn = rootRef.current?.querySelector<HTMLElement>(":scope > button");
+        requestAnimationFrame(() => triggerBtn?.focus());
+        return;
+      }
+      if (
+        (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") &&
+        !isEditableElement(e.target)
+      ) {
+        const items = Array.from(
+          rootRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [],
+        );
+        if (items.length === 0) return;
+        e.preventDefault();
+        const currentIdx = items.indexOf(document.activeElement as HTMLElement);
+        let nextIdx = 0;
+        if (e.key === "ArrowDown") nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % items.length;
+        else if (e.key === "ArrowUp")
+          nextIdx = currentIdx <= 0 ? items.length - 1 : currentIdx - 1;
+        else if (e.key === "End") nextIdx = items.length - 1;
+        items[nextIdx]?.focus();
       }
     };
     document.addEventListener("pointerdown", onPointer);
@@ -109,7 +128,7 @@ export function MenuItem({
       type="button"
       role="menuitem"
       onClick={onSelect}
-      className="flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--tint-hover)]"
+      className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--tint-hover)] focus-visible:bg-[var(--tint-hover)]"
     >
       <Icon icon={icon} className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <span className="flex min-w-0 flex-1 flex-col">
@@ -117,7 +136,9 @@ export function MenuItem({
         {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
       </span>
       {shortcut && (
-        <kbd className="mt-0.5 font-mono text-[11px] text-muted-foreground">{shortcut}</kbd>
+        <kbd className="mt-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+          {shortcut}
+        </kbd>
       )}
     </button>
   );
@@ -194,7 +215,7 @@ export function DeckSwitcher({
               setOpen((o) => !o);
             }}
             title="Switch, rename or delete decks"
-            className="flex h-8 max-w-[260px] cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium hover:bg-[var(--tint-hover)]"
+            className="flex h-8 max-w-[260px] items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium hover:bg-[var(--tint-hover)]"
           >
             <span className="truncate">{activeSlideshow?.title || "No deck open"}</span>
             <Icon icon={ArrowDown01Icon} className="size-3.5 shrink-0 text-muted-foreground" />
@@ -229,17 +250,20 @@ export function DeckSwitcher({
         <div className="relative mx-1.5 mt-1.5">
           <Icon
             icon={Search01Icon}
-            className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"
+            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
           />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={`Search ${slideshows.length} decks`}
-            className="pl-9"
+            spellCheck={false}
+            autoCorrect="off"
+            autoCapitalize="off"
+            className="pl-8"
           />
         </div>
 
-        <div className="mt-1.5 flex max-h-[360px] flex-col gap-0.5 overflow-y-auto">
+        <div className="mt-1.5 flex max-h-[360px] flex-col gap-0.5 overflow-y-auto overscroll-contain">
           {filtered.map((deck) => {
             const isActive = deck.id === activeSlideshow?.id;
             const cover = deckCover(deck, renderBust);
@@ -259,7 +283,7 @@ export function DeckSwitcher({
                     onSelect(deck.id);
                     close();
                   }}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
+                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                 >
                   <div className="h-11 w-[26px] shrink-0 overflow-hidden rounded-md bg-muted shadow-[0_0_0_1px_var(--border)]">
                     {cover ? (
@@ -268,6 +292,7 @@ export function DeckSwitcher({
                         alt=""
                         loading="lazy"
                         decoding="async"
+                        draggable={false}
                         className="size-full object-cover"
                       />
                     ) : (
@@ -280,7 +305,7 @@ export function DeckSwitcher({
                     <span className="truncate text-[13px] font-medium">
                       {deck.title || "Untitled deck"}
                     </span>
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-xs tabular-nums text-muted-foreground">
                       {deck.slides.length} slides{deck.videoPath ? " · MP4" : ""}
                     </span>
                   </span>
@@ -322,8 +347,8 @@ export function DeckSwitcher({
         <div className="mt-1.5 border-t border-border pt-1.5">
           <MenuItem
             icon={Add01Icon}
-            label="New deck"
-            shortcut={`${MOD_KEY}N`}
+            label="New deck…"
+            shortcut={formatShortcut("Mod+N")}
             onSelect={() => {
               commitTitle();
               close();
@@ -338,7 +363,7 @@ export function DeckSwitcher({
         variant="ghost"
         className="size-7"
         aria-label="New deck"
-        title={`New deck (${MOD_KEY}N)`}
+        title={`New deck (${formatShortcut("Mod+N")})`}
         onClick={onNew}
       >
         <Icon icon={Add01Icon} className="size-4" />
@@ -383,9 +408,9 @@ export function ExportMenu({
     >
       <MenuItem
         icon={SmartPhone01Icon}
-        label="Send to Phone (Wi-Fi QR)"
+        label="Send to Phone (Wi-Fi QR)…"
         hint="Instant camera-roll transfer over local Wi-Fi"
-        shortcut={IS_MAC ? "⇧⌘E" : "Ctrl+Shift+E"}
+        shortcut={formatShortcut("Mod+Shift+E")}
         onSelect={pick(onOpenExportHub)}
       />
       <MenuItem
@@ -397,9 +422,9 @@ export function ExportMenu({
       <div className="my-1 border-t border-border" />
       <MenuItem
         icon={Film01Icon}
-        label="MP4 video"
+        label="MP4 video…"
         hint="Beat-synced, with sound"
-        shortcut={`${MOD_KEY}E`}
+        shortcut={formatShortcut("Mod+E")}
         onSelect={pick(onExportVideo)}
       />
       <MenuItem
@@ -419,16 +444,19 @@ export function ExportMenu({
 }
 
 const SHORTCUTS: Array<[string, string]> = [
-  [`${MOD_KEY}Z`, "Undo"],
-  [IS_MAC ? "⇧⌘Z" : "Ctrl+Y", "Redo"],
+  [formatShortcut("Mod+Z"), "Undo"],
+  [formatShortcut("Mod+Shift+Z"), "Redo"],
   ["2× click", "Edit text directly on canvas"],
-  [`${MOD_KEY}D`, "Duplicate slide"],
+  [formatShortcut("Mod+D"), "Duplicate slide"],
   ["⌫", "Delete selected text"],
   ["← →", "Previous / next slide"],
   ["Space", "Play / pause phone preview"],
-  [`${MOD_KEY}E`, "Export MP4"],
-  [`${MOD_KEY}N`, "New deck"],
-  [`${MOD_KEY},`, "Settings & integrations"],
+  [formatShortcut("Mod+P"), "Toggle phone preview"],
+  [formatShortcut("Mod+Shift+E"), "Send to Phone (Wi-Fi QR)"],
+  [formatShortcut("Mod+E"), "Export MP4"],
+  [formatShortcut("Mod+N"), "New deck"],
+  [formatShortcut("Mod+1–4"), "Switch workspace"],
+  [formatShortcut("Mod+,"), "Settings"],
 ];
 
 /** App menu behind the logo: theme, settings, and keyboard shortcuts. */
@@ -461,14 +489,15 @@ export function AppMenu({
           type="button"
           onClick={() => setOpen((o) => !o)}
           title="Viraliz menu"
-          className="flex cursor-pointer items-center gap-2.5 rounded-lg pr-1.5 hover:opacity-85"
+          className="flex items-center gap-2 rounded-lg pr-1.5 hover:opacity-85"
         >
           <img
             src="/logo-mark.png"
             alt=""
-            className="size-8 rounded-[9px] object-contain shadow-[0_2px_10px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.08)]"
+            draggable={false}
+            className="size-7 rounded-lg object-contain shadow-[0_2px_10px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.08)]"
           />
-          <span className="text-[15px] font-semibold tracking-tight">Viraliz</span>
+          <span className="text-[14px] font-semibold tracking-tight">Viraliz</span>
         </button>
       }
     >
@@ -482,7 +511,7 @@ export function AppMenu({
               onClick={() => onChangeTheme(t.id)}
               aria-pressed={themePreference === t.id}
               className={cn(
-                "flex cursor-pointer items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium",
+                "flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium",
                 themePreference === t.id
                   ? "surface-card text-foreground"
                   : "text-muted-foreground hover:text-foreground",
@@ -498,7 +527,7 @@ export function AppMenu({
       <div className="mt-1 border-t border-border pt-1">
         <MenuItem
           icon={SparklesIcon}
-          label="Quick Setup Wizard"
+          label="Quick Setup Wizard…"
           hint="3-step onboarding: product, style & first deck"
           onSelect={() => {
             close();
@@ -507,9 +536,9 @@ export function AppMenu({
         />
         <MenuItem
           icon={Settings02Icon}
-          label="Settings & Integrations"
+          label="Settings…"
           hint="AI providers, TikTok auth, MCP config"
-          shortcut={`${MOD_KEY},`}
+          shortcut={formatShortcut("Mod+,")}
           onSelect={() => {
             close();
             onOpenSettings();
@@ -520,9 +549,9 @@ export function AppMenu({
       <div className="mt-1 flex flex-col gap-1.5 border-t border-border p-1.5 pt-2.5">
         <span className="text-xs font-medium text-muted-foreground">Keyboard shortcuts</span>
         {SHORTCUTS.map(([keys, label]) => (
-          <div key={label} className="flex items-center justify-between text-[13px]">
+          <div key={label} className="flex items-center justify-between text-xs">
             <span>{label}</span>
-            <kbd className="rounded bg-[var(--tint-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+            <kbd className="rounded bg-[var(--tint-subtle)] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
               {keys}
             </kbd>
           </div>

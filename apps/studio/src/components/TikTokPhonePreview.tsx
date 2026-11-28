@@ -15,6 +15,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { studioApi } from "@/lib/api";
+import { hasOpenDialog, isEditableElement } from "@/lib/platform";
 import type { Product, Slideshow } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -173,15 +174,22 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
     }
   }, [playing, muted, audioSrc]);
 
-  // Spacebar toggles play/pause while previewing
+  // Spacebar toggles play/pause while previewing (only when no dialog or interactive control owns focus)
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (e.code === "Space") {
-        e.preventDefault();
-        setPlaying((p) => !p);
+      if (e.code !== "Space") return;
+      if (hasOpenDialog()) return;
+      const target = e.target as Element | null;
+      if (isEditableElement(target)) return;
+      if (
+        target?.closest(
+          "button, a, [role='button'], [role='radio'], [role='tab'], [role='switch'], [role='menuitem'], [role='option']",
+        )
+      ) {
+        return;
       }
+      e.preventDefault();
+      setPlaying((p) => !p);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -293,7 +301,7 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
   return (
     <div
       ref={wrapperRef}
-      className="relative flex size-full flex-col items-center justify-center overflow-hidden select-none"
+      className="relative flex size-full flex-col items-center justify-center overflow-hidden overscroll-none select-none"
       onClick={(e) => e.stopPropagation()}
     >
       {audioSrc && <audio ref={audioRef} src={audioSrc} loop preload="auto" />}
@@ -387,6 +395,7 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
                           <img
                             src={fallbackImg}
                             alt={`Slide ${idx + 1}`}
+                            draggable={false}
                             className="pointer-events-none size-full object-cover"
                           />
                         ) : (
@@ -531,12 +540,13 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
               <button
                 type="button"
                 onClick={() => setFollowed((f) => !f)}
-                className="relative mb-[4px] flex size-[46px] items-center justify-center rounded-full border-[1.5px] border-white bg-zinc-800 shadow-[0_2px_8px_rgba(0,0,0,0.5)] cursor-pointer"
+                className="relative mb-[4px] flex size-[46px] items-center justify-center rounded-full border-[1.5px] border-white bg-zinc-800 shadow-[0_2px_8px_rgba(0,0,0,0.5)]"
               >
                 {firstSlideThumb ? (
                   <img
                     src={firstSlideThumb}
                     alt={creatorHandle}
+                    draggable={false}
                     className="size-full rounded-full object-cover"
                   />
                 ) : (
@@ -555,7 +565,7 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
               <button
                 type="button"
                 onClick={() => setLiked((v) => !v)}
-                className="flex flex-col items-center gap-[2px] cursor-pointer drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]"
+                className="flex flex-col items-center gap-[2px] drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]"
               >
                 <svg
                   viewBox="0 0 32 32"
@@ -586,7 +596,7 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
               <button
                 type="button"
                 onClick={() => setSaved((v) => !v)}
-                className="flex flex-col items-center gap-[2px] cursor-pointer drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]"
+                className="flex flex-col items-center gap-[2px] drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]"
               >
                 <svg
                   viewBox="0 0 32 32"
@@ -621,6 +631,7 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
                   <img
                     src={firstSlideThumb}
                     alt="Sound"
+                    draggable={false}
                     className="size-full rounded-full object-cover"
                   />
                 ) : (
@@ -680,7 +691,7 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
               <div
                 onClick={onEditCaption}
                 title="Edit caption and hashtags"
-                className="-mx-1 cursor-pointer rounded-md px-1 text-[13.5px] leading-[1.32] text-white/92 drop-shadow-sm hover:bg-white/10"
+                className="-mx-1 rounded-md px-1 text-[13.5px] leading-[1.32] text-white/92 drop-shadow-sm hover:bg-white/10"
               >
                 <p className="line-clamp-2">
                   {slideshow.caption || "Swipe through to save this for later."}{" "}
@@ -861,7 +872,7 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
             onClick={() =>
               setCadenceMs((c) => (c === 2600 ? 2000 : c === 2000 ? 3500 : 2600))
             }
-            className="rounded-full bg-[var(--tint-hover)] px-2.5 py-1 text-xs font-mono text-foreground hover:bg-[var(--tint-active)] cursor-pointer tabular-nums"
+            className="rounded-full bg-[var(--tint-hover)] px-2.5 py-1 text-xs font-mono text-foreground hover:bg-[var(--tint-active)] tabular-nums"
           >
             {(cadenceMs / 1000).toFixed(1)}s / slide
           </button>

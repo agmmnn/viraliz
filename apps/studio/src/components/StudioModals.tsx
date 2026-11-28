@@ -567,13 +567,25 @@ export function IosFolderModal({
             <label className="text-[13px] font-medium text-muted-foreground">
               Apps (1–9, comma separated)
             </label>
-            <Textarea value={appsCsv} onChange={(e) => setAppsCsv(e.target.value)} />
+            <Textarea
+              value={appsCsv}
+              onChange={(e) => setAppsCsv(e.target.value)}
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="flex flex-col gap-1.5">
               <label className="text-[13px] font-medium text-muted-foreground">Highlight App</label>
-              <Input value={favApp} onChange={(e) => setFavApp(e.target.value)} />
+              <Input
+                value={favApp}
+                onChange={(e) => setFavApp(e.target.value)}
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="off"
+              />
             </div>
             <div className="flex flex-col gap-1.5">
               <label className="text-[13px] font-medium text-muted-foreground">Organic Badge</label>
@@ -670,7 +682,13 @@ export function EditorialCardModal({
           <div className="grid grid-cols-2 gap-3">
             <div className="flex flex-col gap-1.5">
               <label className="text-[13px] font-medium text-muted-foreground">App Name</label>
-              <Input value={appName} onChange={(e) => setAppName(e.target.value)} />
+              <Input
+                value={appName}
+                onChange={(e) => setAppName(e.target.value)}
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="off"
+              />
             </div>
             <div className="flex flex-col gap-1.5">
               <label className="text-[13px] font-medium text-muted-foreground">Palette</label>
@@ -715,6 +733,9 @@ export function EditorialCardModal({
             <Input
               value={screenshotUrl}
               onChange={(e) => setScreenshotUrl(e.target.value)}
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
               placeholder="https://is1-ssl.mzstatic.com/..."
             />
           </div>

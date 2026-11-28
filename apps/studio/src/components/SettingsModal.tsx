@@ -127,7 +127,7 @@ export function SettingsModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[86vh] max-w-2xl overflow-y-auto">
+      <DialogContent className="max-h-[86vh] max-w-2xl overflow-y-auto overscroll-contain">
         <DialogHeader>
           <div className="flex items-center justify-between gap-2 pr-6">
             <DialogTitle className="flex items-center gap-2">
@@ -169,7 +169,7 @@ export function SettingsModal({
                       toast.success(`Default AI provider set to ${PROVIDER_META[id].label}`);
                     }}
                     className={cn(
-                      "tactile-press flex cursor-pointer flex-col gap-1.5 rounded-xl p-3 text-left transition-colors duration-150",
+                      "tactile-press flex flex-col gap-1.5 rounded-xl p-3 text-left transition-colors duration-150",
                       selected
                         ? "bg-[var(--tint-active)] ring-2 ring-sky-400/80"
                         : "surface-well hover:bg-[var(--tint-hover)]",
@@ -187,7 +187,7 @@ export function SettingsModal({
                     </div>
                     <span className="text-xs text-muted-foreground">{PROVIDER_META[id].sub}</span>
                     {probe?.detail && (
-                      <span className="truncate font-mono text-[11px] text-muted-foreground/80">
+                      <span className="selectable truncate font-mono text-[11px] text-muted-foreground/80">
                         {probe.detail}
                       </span>
                     )}
@@ -293,7 +293,7 @@ export function SettingsModal({
               <span>
                 Data directory: <code className="font-mono text-foreground">{status?.dataDir ?? "~/.viraliz"}</code>
               </span>
-              <span>
+              <span className="tabular-nums">
                 Connected social channels: <strong className="text-foreground">{accounts.length}</strong>
               </span>
             </div>

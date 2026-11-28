@@ -1,8 +1,19 @@
-const { app, BrowserWindow, Menu, shell, ipcMain, nativeImage, nativeTheme, dialog } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  Notification,
+  dialog,
+  ipcMain,
+  nativeImage,
+  nativeTheme,
+  screen,
+  shell,
+} = require("electron");
 const { spawn } = require("node:child_process");
-const { existsSync, readFileSync, statSync } = require("node:fs");
+const { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } = require("node:fs");
 const { homedir } = require("node:os");
-const { join, resolve } = require("node:path");
+const { dirname, join, resolve } = require("node:path");
 
 let autoUpdater = null;
 try {
@@ -13,9 +24,112 @@ let mainWindow = null;
 let daemonChild = null;
 let activeStudioUrl = null;
 
+// Lifecycle guards (Plan 01: safe close/quit/update)
+let allowWindowClose = false;
+let allowAppQuit = false;
+let isPreparingExit = false;
+let downloadedUpdateVersion = null;
+let unseenFailures = 0;
+
+function getDataDir() {
+  return resolve(process.env.VIRALIZ_DATA_DIR || join(homedir(), ".viraliz"));
+}
+
 function getMcpJsonPath() {
-  const dataDir = process.env.VIRALIZ_DATA_DIR || join(homedir(), ".viraliz");
-  return join(dataDir, "mcp.json");
+  return join(getDataDir(), "mcp.json");
+}
+
+function getWindowStatePath() {
+  return join(app.getPath("userData"), "window-state.json");
+}
+
+function getUpdateDismissedPath() {
+  return join(app.getPath("userData"), "update-dismissed.json");
+}
+
+function readJsonSafe(filePath, fallback) {
+  try {
+    if (!existsSync(filePath)) return fallback;
+    return JSON.parse(readFileSync(filePath, "utf8"));
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonSafe(filePath, data) {
+  try {
+    mkdirSync(dirname(filePath), { recursive: true });
+    writeFileSync(filePath, JSON.stringify(data, null, 2), "utf8");
+  } catch {}
+}
+
+function loadWindowState() {
+  const saved = readJsonSafe(getWindowStatePath(), {});
+  return {
+    x: typeof saved.x === "number" ? saved.x : undefined,
+    y: typeof saved.y === "number" ? saved.y : undefined,
+    width: typeof saved.width === "number" && saved.width >= 1160 ? saved.width : 1480,
+    height: typeof saved.height === "number" && saved.height >= 720 ? saved.height : 920,
+    isMaximized: Boolean(saved.isMaximized),
+    isFullScreen: Boolean(saved.isFullScreen),
+    themeSource:
+      saved.themeSource === "light" || saved.themeSource === "dark" || saved.themeSource === "system"
+        ? saved.themeSource
+        : "system",
+  };
+}
+
+let cachedWindowState = null;
+let saveBoundsTimer = null;
+
+function persistWindowState(partial) {
+  const base = cachedWindowState || loadWindowState();
+  cachedWindowState = { ...base, ...partial };
+  writeJsonSafe(getWindowStatePath(), cachedWindowState);
+}
+
+function clampBoundsToDisplays(state) {
+  const displays = screen.getAllDisplays();
+  if (!displays || displays.length === 0) {
+    return { width: state.width, height: state.height };
+  }
+  const primary = screen.getPrimaryDisplay().workArea;
+  const width = Math.min(Math.max(1160, state.width), primary.width);
+  const height = Math.min(Math.max(720, state.height), primary.height);
+
+  if (typeof state.x !== "number" || typeof state.y !== "number") {
+    return { width, height };
+  }
+
+  const visibleOnAny = displays.some((d) => {
+    const wa = d.workArea;
+    const overlapX = Math.min(state.x + width, wa.x + wa.width) - Math.max(state.x, wa.x);
+    const overlapY = Math.min(state.y + height, wa.y + wa.height) - Math.max(state.y, wa.y);
+    return overlapX >= 120 && overlapY >= 80;
+  });
+
+  if (!visibleOnAny) {
+    return {
+      x: Math.round(primary.x + (primary.width - width) / 2),
+      y: Math.round(primary.y + (primary.height - height) / 2),
+      width,
+      height,
+    };
+  }
+  return { x: state.x, y: state.y, width, height };
+}
+
+function currentBackgroundColor() {
+  return nativeTheme.shouldUseDarkColors ? "#09090c" : "#f4f4f7";
+}
+
+function getDismissedUpdateVersion() {
+  const rec = readJsonSafe(getUpdateDismissedPath(), {});
+  return typeof rec.version === "string" ? rec.version : null;
+}
+
+function saveDismissedUpdateVersion(version) {
+  writeJsonSafe(getUpdateDismissedPath(), { version, at: Date.now() });
 }
 
 async function pingHealth(baseUrl, timeoutMs = 1200) {
@@ -43,8 +157,6 @@ async function detectExistingDaemon() {
     const health = await pingHealth(studioUrl);
     if (!health) return null;
 
-    // In dev mode, if packages/server/src/index.ts was updated after the running daemon booted,
-    // restart the stale daemon automatically so new API routes are always live.
     if (!app.isPackaged) {
       const serverEntry = resolve(__dirname, "../../../packages/server/src/index.ts");
       if (existsSync(serverEntry)) {
@@ -127,7 +239,6 @@ async function startDaemonSidecar() {
     }
   });
 
-  // Wait up to 15s for the Bun daemon to boot
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
     if (await pingHealth(studioUrl, 800)) {
@@ -145,8 +256,120 @@ function sendMenuAction(action) {
   }
 }
 
+function emitWindowState() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send("viraliz:window-state", {
+    focused: mainWindow.isFocused(),
+    fullScreen: mainWindow.isFullScreen(),
+  });
+}
+
+async function flushRendererBeforeClose() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  await new Promise((resolveFlush) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      ipcMain.removeListener("viraliz:flush-complete", onDone);
+      clearTimeout(timer);
+      resolveFlush();
+    };
+    const onDone = () => done();
+    const timer = setTimeout(done, 2000);
+    ipcMain.once("viraliz:flush-complete", onDone);
+    try {
+      mainWindow.webContents.send("viraliz:flush-before-close");
+    } catch {
+      done();
+    }
+  });
+}
+
+async function fetchActiveJobs() {
+  if (!activeStudioUrl) return [];
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 800);
+  try {
+    const res = await fetch(`${activeStudioUrl}/api/jobs`, { signal: ctrl.signal });
+    if (!res.ok) return [];
+    const list = await res.json();
+    if (!Array.isArray(list)) return [];
+    return list.filter((j) => j && (j.status === "running" || j.status === "queued"));
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function confirmAndPrepareCloseOrQuit({ reason }) {
+  if (isPreparingExit) return false;
+  isPreparingExit = true;
+  try {
+    await flushRendererBeforeClose();
+
+    if (reason === "quit" || reason === "update") {
+      const running = await fetchActiveJobs();
+      if (running.length > 0) {
+        const labels = running
+          .slice(0, 4)
+          .map((j) => `• ${j.label || j.kind || "Background job"}`)
+          .join("\n");
+        const confirmVerb = reason === "update" ? "Restart & Install" : "Quit Anyway";
+        const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+        // macOS NSAlert places buttons[0] rightmost as the primary/default button
+        const { response } = await dialog.showMessageBox(parent, {
+          type: "warning",
+          message: `${running.length} background job${running.length === 1 ? " is" : "s are"} still running.`,
+          detail: `${labels}\n\n${
+            reason === "update" ? "Restarting now" : "Quitting now"
+          } will cancel active exports or AI generations and may leave partial files.`,
+          buttons: ["Cancel", confirmVerb],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        if (response === 0) return false;
+      }
+    }
+    return true;
+  } finally {
+    isPreparingExit = false;
+  }
+}
+
 function buildAppMenu() {
   const isMac = process.platform === "darwin";
+  const updateMenuItem = downloadedUpdateVersion
+    ? {
+        label: `Restart to Update (v${downloadedUpdateVersion})…`,
+        click: async () => {
+          const ok = await confirmAndPrepareCloseOrQuit({ reason: "update" });
+          if (!ok) return;
+          allowWindowClose = true;
+          allowAppQuit = true;
+          if (daemonChild && !daemonChild.killed) {
+            daemonChild.kill("SIGTERM");
+            daemonChild = null;
+          }
+          autoUpdater?.quitAndInstall();
+        },
+      }
+    : {
+        label: "Check for Updates…",
+        click: () => {
+          if (!app.isPackaged || !autoUpdater) {
+            void dialog.showMessageBox({
+              type: "info",
+              title: "Viraliz Updates",
+              message: "Auto-updates are active in packaged .dmg releases.",
+            });
+            return;
+          }
+          void autoUpdater.checkForUpdates().catch(() => {});
+        },
+      };
+
   const template = [
     ...(isMac
       ? [
@@ -154,23 +377,10 @@ function buildAppMenu() {
             label: "Viraliz",
             submenu: [
               { role: "about" },
-              {
-                label: "Check for Updates...",
-                click: () => {
-                  if (!app.isPackaged || !autoUpdater) {
-                    void dialog.showMessageBox({
-                      type: "info",
-                      title: "Viraliz Updates",
-                      message: "Auto-updates are active in packaged .dmg releases.",
-                    });
-                    return;
-                  }
-                  void autoUpdater.checkForUpdatesAndNotify().catch(() => {});
-                },
-              },
+              updateMenuItem,
               { type: "separator" },
               {
-                label: "Settings & Integrations...",
+                label: "Settings…",
                 accelerator: "CmdOrCtrl+,",
                 click: () => sendMenuAction("open-settings"),
               },
@@ -195,12 +405,18 @@ function buildAppMenu() {
           click: () => sendMenuAction("new-deck"),
         },
         {
-          label: "Export MP4 Video...",
+          label: "Duplicate Slide",
+          accelerator: "CmdOrCtrl+D",
+          click: () => sendMenuAction("duplicate-slide"),
+        },
+        { type: "separator" },
+        {
+          label: "Export MP4 Video…",
           accelerator: "CmdOrCtrl+E",
           click: () => sendMenuAction("export-video"),
         },
         {
-          label: "Send to Phone (Wi-Fi QR)...",
+          label: "Send to Phone (Wi-Fi QR)…",
           accelerator: "Shift+CmdOrCtrl+E",
           click: () => sendMenuAction("open-export-hub"),
         },
@@ -224,6 +440,8 @@ function buildAppMenu() {
         { role: "cut" },
         { role: "copy" },
         { role: "paste" },
+        { role: "pasteAndMatchStyle" },
+        { role: "delete" },
         { role: "selectAll" },
       ],
     },
@@ -250,14 +468,14 @@ function buildAppMenu() {
           accelerator: "CmdOrCtrl+4",
           click: () => sendMenuAction("workspace-calendar"),
         },
-        { type: "separator" },
-        { role: "reload" },
-        { role: "forceReload" },
-        { role: "toggleDevTools" },
-        { type: "separator" },
-        { role: "resetZoom" },
-        { role: "zoomIn" },
-        { role: "zoomOut" },
+        ...(!app.isPackaged
+          ? [
+              { type: "separator" },
+              { role: "reload" },
+              { role: "forceReload" },
+              { role: "toggleDevTools" },
+            ]
+          : []),
         { type: "separator" },
         { role: "togglefullscreen" },
       ],
@@ -270,6 +488,47 @@ function buildAppMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+function attachContextMenu(win) {
+  win.webContents.on("context-menu", (_event, params) => {
+    const items = [];
+    if (params.isEditable) {
+      if (params.dictionarySuggestions && params.dictionarySuggestions.length > 0) {
+        for (const suggestion of params.dictionarySuggestions.slice(0, 5)) {
+          items.push({
+            label: suggestion,
+            click: () => win.webContents.replaceMisspelling(suggestion),
+          });
+        }
+        items.push({ type: "separator" });
+      }
+      items.push(
+        { role: "undo" },
+        { role: "redo" },
+        { type: "separator" },
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { role: "pasteAndMatchStyle" },
+        { role: "selectAll" },
+      );
+    } else if (params.selectionText && params.selectionText.trim().length > 0) {
+      items.push({ role: "copy" });
+    }
+
+    if (!app.isPackaged) {
+      if (items.length > 0) items.push({ type: "separator" });
+      items.push({
+        label: "Inspect Element",
+        click: () => win.webContents.inspectElement(params.x, params.y),
+      });
+    }
+
+    if (items.length > 0) {
+      Menu.buildFromTemplate(items).popup({ window: win });
+    }
+  });
+}
+
 async function createMainWindow(url) {
   const iconPath = resolve(__dirname, "../assets/icon.png");
   const appIcon = existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : undefined;
@@ -277,34 +536,151 @@ async function createMainWindow(url) {
     app.dock.setIcon(appIcon);
   }
 
+  const saved = loadWindowState();
+  cachedWindowState = saved;
+  nativeTheme.themeSource = saved.themeSource;
+  const bounds = clampBoundsToDisplays(saved);
+
+  // Header height is 48px (h-12): y = (48 - 12) / 2 = 18
   mainWindow = new BrowserWindow({
-    width: 1480,
-    height: 920,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
     minWidth: 1160,
     minHeight: 720,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#09090c" : "#f4f4f7",
+    backgroundColor: currentBackgroundColor(),
     title: "Viraliz Studio",
     icon: appIcon,
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
-    trafficLightPosition: process.platform === "darwin" ? { x: 16, y: 19 } : undefined,
+    trafficLightPosition: process.platform === "darwin" ? { x: 16, y: 18 } : undefined,
     show: false,
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),
+      additionalArguments: [app.isPackaged ? "--viraliz-packaged=1" : "--viraliz-packaged=0"],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      spellcheck: true,
     },
   });
 
-  mainWindow.once("ready-to-show", () => {
-    mainWindow?.show();
+  allowWindowClose = false;
+
+  const scheduleBoundsSave = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
+    saveBoundsTimer = setTimeout(() => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      const isFullScreen = mainWindow.isFullScreen();
+      const isMaximized = mainWindow.isMaximized();
+      const normalBounds =
+        !isFullScreen && !isMaximized ? mainWindow.getNormalBounds() : null;
+      persistWindowState({
+        ...(normalBounds
+          ? {
+              x: normalBounds.x,
+              y: normalBounds.y,
+              width: normalBounds.width,
+              height: normalBounds.height,
+            }
+          : {}),
+        isMaximized,
+        isFullScreen,
+      });
+    }, 250);
+  };
+
+  mainWindow.on("resize", scheduleBoundsSave);
+  mainWindow.on("move", scheduleBoundsSave);
+  mainWindow.on("maximize", scheduleBoundsSave);
+  mainWindow.on("unmaximize", scheduleBoundsSave);
+
+  mainWindow.on("focus", () => {
+    unseenFailures = 0;
+    if (process.platform === "darwin" && app.dock) {
+      app.dock.setBadge("");
+    }
+    emitWindowState();
+  });
+  mainWindow.on("blur", emitWindowState);
+  mainWindow.on("enter-full-screen", () => {
+    scheduleBoundsSave();
+    emitWindowState();
+  });
+  mainWindow.on("leave-full-screen", () => {
+    scheduleBoundsSave();
+    emitWindowState();
   });
 
+  mainWindow.once("ready-to-show", () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (saved.isFullScreen) mainWindow.setFullScreen(true);
+    else if (saved.isMaximized) mainWindow.maximize();
+    mainWindow.show();
+    emitWindowState();
+  });
+
+  // Lock page/pinch zoom on the desktop UI shell (DN-07)
+  mainWindow.webContents.on("did-finish-load", () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.webContents.setZoomFactor(1);
+    void mainWindow.webContents.setVisualZoomLevelLimits(1, 1).catch(() => {});
+    emitWindowState();
+    if (downloadedUpdateVersion && downloadedUpdateVersion !== getDismissedUpdateVersion()) {
+      mainWindow.webContents.send("viraliz:update-ready", { version: downloadedUpdateVersion });
+    }
+  });
+
+  // Navigation & external link guards (DN-14, DN-23)
+  const appOrigin = new URL(url).origin;
   mainWindow.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
-    if (/^https?:\/\//i.test(targetUrl)) {
+    if (/^(https?:\/\/|mailto:)/i.test(targetUrl)) {
       void shell.openExternal(targetUrl);
     }
     return { action: "deny" };
+  });
+
+  mainWindow.webContents.on("will-navigate", (event, targetUrl) => {
+    try {
+      const parsed = new URL(targetUrl);
+      if (parsed.origin === appOrigin) return;
+    } catch {}
+    event.preventDefault();
+    if (/^(https?:\/\/|mailto:)/i.test(targetUrl)) {
+      void shell.openExternal(targetUrl);
+    }
+  });
+
+  attachContextMenu(mainWindow);
+
+  // Safe async close flush (DI-03)
+  mainWindow.on("close", (event) => {
+    if (allowWindowClose) return;
+    event.preventDefault();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const normalBounds =
+        !mainWindow.isFullScreen() && !mainWindow.isMaximized()
+          ? mainWindow.getNormalBounds()
+          : null;
+      persistWindowState({
+        ...(normalBounds
+          ? {
+              x: normalBounds.x,
+              y: normalBounds.y,
+              width: normalBounds.width,
+              height: normalBounds.height,
+            }
+          : {}),
+        isMaximized: mainWindow.isMaximized(),
+        isFullScreen: mainWindow.isFullScreen(),
+      });
+    }
+    void confirmAndPrepareCloseOrQuit({ reason: "close" }).then((ok) => {
+      if (!ok || !mainWindow || mainWindow.isDestroyed()) return;
+      allowWindowClose = true;
+      mainWindow.destroy();
+    });
   });
 
   mainWindow.on("closed", () => {
@@ -319,9 +695,12 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (mainWindow) {
+    if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
+      if (!mainWindow.isVisible()) mainWindow.show();
       mainWindow.focus();
+    } else if (activeStudioUrl) {
+      void createMainWindow(activeStudioUrl);
     }
   });
 
@@ -333,18 +712,15 @@ if (!gotLock) {
       if (app.isPackaged && autoUpdater) {
         autoUpdater.autoDownload = true;
         autoUpdater.on("update-downloaded", (info) => {
-          void dialog
-            .showMessageBox({
-              type: "info",
-              title: "Update Ready",
-              message: `Viraliz ${info.version} has been downloaded.`,
-              detail: "Restart Viraliz now to install the latest version.",
-              buttons: ["Restart & Install", "Later"],
-              defaultId: 0,
-            })
-            .then(({ response }) => {
-              if (response === 0) autoUpdater.quitAndInstall();
-            });
+          downloadedUpdateVersion = info.version;
+          buildAppMenu();
+          if (
+            mainWindow &&
+            !mainWindow.isDestroyed() &&
+            info.version !== getDismissedUpdateVersion()
+          ) {
+            mainWindow.webContents.send("viraliz:update-ready", { version: info.version });
+          }
         });
         void autoUpdater.checkForUpdates().catch(() => {});
       }
@@ -356,6 +732,9 @@ if (!gotLock) {
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0 && activeStudioUrl) {
         void createMainWindow(activeStudioUrl);
+      } else if (mainWindow && !mainWindow.isDestroyed()) {
+        if (!mainWindow.isVisible()) mainWindow.show();
+        mainWindow.focus();
       }
     });
   });
@@ -366,25 +745,65 @@ if (!gotLock) {
     }
   });
 
-  app.on("before-quit", () => {
-    if (daemonChild && !daemonChild.killed) {
-      daemonChild.kill("SIGTERM");
-      daemonChild = null;
+  app.on("before-quit", (event) => {
+    if (allowAppQuit) {
+      if (daemonChild && !daemonChild.killed) {
+        daemonChild.kill("SIGTERM");
+        daemonChild = null;
+      }
+      return;
     }
+    event.preventDefault();
+    void confirmAndPrepareCloseOrQuit({ reason: "quit" }).then((ok) => {
+      if (!ok) return;
+      allowWindowClose = true;
+      allowAppQuit = true;
+      if (daemonChild && !daemonChild.killed) {
+        daemonChild.kill("SIGTERM");
+        daemonChild = null;
+      }
+      app.quit();
+    });
   });
 }
+
+// ---- IPC HANDLERS ----
 
 ipcMain.handle("viraliz:get-info", () => ({
   platform: process.platform,
   studioUrl: activeStudioUrl,
   version: app.getVersion(),
+  isPackaged: app.isPackaged,
 }));
+
+ipcMain.handle("viraliz:get-window-state", () => ({
+  focused: mainWindow && !mainWindow.isDestroyed() ? mainWindow.isFocused() : true,
+  fullScreen: mainWindow && !mainWindow.isDestroyed() ? mainWindow.isFullScreen() : false,
+}));
+
+ipcMain.handle("viraliz:set-theme", (_event, pref) => {
+  const valid = pref === "light" || pref === "dark" || pref === "system" ? pref : "system";
+  nativeTheme.themeSource = valid;
+  persistWindowState({ themeSource: valid });
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setBackgroundColor(currentBackgroundColor());
+  }
+  return { ok: true, themeSource: valid };
+});
+
+ipcMain.handle("viraliz:open-external", (_event, targetUrl) => {
+  if (typeof targetUrl === "string" && /^(https?:\/\/|mailto:)/i.test(targetUrl)) {
+    void shell.openExternal(targetUrl);
+    return { ok: true };
+  }
+  return { ok: false, error: "Unsupported external URL scheme" };
+});
 
 ipcMain.handle("viraliz:reveal-in-finder", (_event, targetPath) => {
   if (typeof targetPath !== "string" || !targetPath.trim()) {
     return { ok: false, error: "Invalid path" };
   }
-  const dataDir = resolve(process.env.VIRALIZ_DATA_DIR || join(homedir(), ".viraliz"));
+  const dataDir = getDataDir();
   const resolved = resolve(targetPath);
   if (!resolved.startsWith(`${dataDir}/`) && resolved !== dataDir) {
     return { ok: false, error: "Path outside Viraliz data directory" };
@@ -394,4 +813,105 @@ ipcMain.handle("viraliz:reveal-in-finder", (_event, targetPath) => {
   }
   shell.showItemInFolder(resolved);
   return { ok: true };
+});
+
+ipcMain.handle("viraliz:install-update", async () => {
+  const ok = await confirmAndPrepareCloseOrQuit({ reason: "update" });
+  if (!ok) return { ok: false, cancelled: true };
+  allowWindowClose = true;
+  allowAppQuit = true;
+  if (daemonChild && !daemonChild.killed) {
+    daemonChild.kill("SIGTERM");
+    daemonChild = null;
+  }
+  autoUpdater?.quitAndInstall();
+  return { ok: true };
+});
+
+ipcMain.handle("viraliz:dismiss-update", (_event, version) => {
+  if (typeof version === "string" && version.trim()) {
+    saveDismissedUpdateVersion(version.trim());
+  }
+  return { ok: true };
+});
+
+ipcMain.on("viraliz:set-document-state", (_event, payload) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (payload && typeof payload.title === "string" && payload.title.trim()) {
+    mainWindow.setTitle(payload.title.trim());
+  }
+  if (process.platform === "darwin" && payload && typeof payload.edited === "boolean") {
+    mainWindow.setDocumentEdited(payload.edited);
+  }
+});
+
+ipcMain.on("viraliz:set-progress", (_event, payload) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const progress = typeof payload?.progress === "number" ? payload.progress : -1;
+  const mode = typeof payload?.mode === "string" ? payload.mode : undefined;
+  mainWindow.setProgressBar(progress, mode ? { mode } : undefined);
+});
+
+ipcMain.on("viraliz:notify-job", (_event, payload) => {
+  const isFocused = Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused());
+  if (isFocused) return;
+  const kind = payload?.kind ?? payload?.status;
+  if (kind === "failed" && process.platform === "darwin" && app.dock) {
+    unseenFailures += 1;
+    app.dock.setBadge(String(unseenFailures));
+  }
+  if (Notification.isSupported()) {
+    const label = typeof payload?.label === "string" ? payload.label : "Background task";
+    const title =
+      typeof payload?.title === "string"
+        ? payload.title
+        : kind === "failed"
+          ? `${label} failed`
+          : `${label} finished`;
+    const body =
+      typeof payload?.body === "string"
+        ? payload.body
+        : kind === "failed"
+          ? String(payload?.error ?? "Open Viraliz to inspect details.")
+          : "Click to open in Viraliz Studio.";
+    const n = new Notification({ title, body });
+    n.on("click", () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        if (!mainWindow.isVisible()) mainWindow.show();
+        mainWindow.focus();
+        if (payload?.deckId) {
+          mainWindow.webContents.send("viraliz:focus-deck", { deckId: payload.deckId });
+        }
+      } else if (activeStudioUrl) {
+        void createMainWindow(activeStudioUrl);
+      }
+    });
+    n.show();
+  }
+});
+
+ipcMain.on("viraliz:start-drag", (event, filePaths) => {
+  if (!Array.isArray(filePaths) || filePaths.length === 0) return;
+  const dataDir = getDataDir();
+  const valid = filePaths
+    .filter((p) => typeof p === "string" && p.trim())
+    .map((p) => resolve(p))
+    .filter((resolved) => resolved.startsWith(`${dataDir}/`) && existsSync(resolved));
+  if (valid.length === 0) return;
+
+  const firstImage = valid.find((p) => /\.(jpe?g|png|webp)$/i.test(p));
+  const fallbackIcon = resolve(__dirname, "../assets/icon.png");
+  const iconSrc = firstImage || fallbackIcon;
+  const icon = existsSync(iconSrc)
+    ? nativeImage.createFromPath(iconSrc).resize({ width: 48, height: 48 })
+    : nativeImage.createEmpty();
+
+  try {
+    if (valid.length === 1) {
+      event.sender.startDrag({ file: valid[0], icon });
+    } else {
+      event.sender.startDrag({ files: valid, icon });
+    }
+  } catch {}
 });

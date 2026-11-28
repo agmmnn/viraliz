@@ -215,36 +215,41 @@ export const ExploreView = React.memo(function ExploreView({
   };
 
   return (
-    <div className="stage-ambient flex flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-7 px-8 py-7">
+    <div className="stage-ambient flex flex-1 flex-col overflow-y-auto overscroll-contain">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-7 py-6">
         {/* ---- LIVE TIKTOK VIRAL EXPLORE BAR ---- */}
-        <section className="surface-card flex flex-col gap-4 rounded-2xl p-6">
+        <section className="flex flex-col gap-4 rounded-xl border border-border bg-card/85 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="flex size-10 items-center justify-center rounded-xl bg-[var(--tint-hover)] text-foreground">
-                <Icon icon={Compass01Icon} className="size-5" />
+              <div className="flex size-9 items-center justify-center rounded-lg border border-border bg-background text-foreground">
+                <Icon icon={Compass01Icon} className="size-4" />
               </div>
               <div>
-                <h1 className="text-lg font-semibold tracking-tight">Explore & Viral Blueprint Gallery</h1>
-                <p className="text-sm text-muted-foreground">
+                <h1 className="text-base font-semibold tracking-tight">Explore & Viral Blueprint Gallery</h1>
+                <p className="text-xs text-muted-foreground">
                   Scrape live high-virality TikTok slideshows via Chrome CDP, study their visual covers with Vision AI, and remake any format in one click.
                 </p>
               </div>
             </div>
-            <Badge variant="secondary">{blueprints.length} blueprints</Badge>
+            <Badge variant="secondary" className="tabular-nums">
+              {blueprints.length} blueprints
+            </Badge>
           </div>
 
           <form onSubmit={handleExploreSubmit} className="grid grid-cols-1 gap-3 md:grid-cols-12">
             <div className="relative md:col-span-5">
               <Icon
                 icon={Search01Icon}
-                className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"
+                className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
               />
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="off"
                 placeholder="e.g. study apps, gym split, morning routine..."
-                className="pl-9"
+                className="pl-8"
               />
             </div>
 
@@ -302,7 +307,7 @@ export const ExploreView = React.memo(function ExploreView({
                 type="button"
                 onClick={() => setNicheTab("all")}
                 className={cn(
-                  "tactile-press cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium",
+                  "tactile-press rounded-full px-3 py-1 text-xs font-medium tabular-nums",
                   nicheTab === "all"
                     ? "bg-foreground text-background"
                     : "surface-well text-muted-foreground hover:text-foreground",
@@ -316,7 +321,7 @@ export const ExploreView = React.memo(function ExploreView({
                   type="button"
                   onClick={() => setNicheTab(niche)}
                   className={cn(
-                    "tactile-press cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium capitalize",
+                    "tactile-press rounded-full px-3 py-1 text-xs font-medium capitalize tabular-nums",
                     nicheTab === niche
                       ? "bg-foreground text-background"
                       : "surface-well text-muted-foreground hover:text-foreground",
@@ -330,13 +335,16 @@ export const ExploreView = React.memo(function ExploreView({
             <div className="relative w-64">
               <Icon
                 icon={Search01Icon}
-                className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"
+                className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
               />
               <Input
                 value={bpFilter}
                 onChange={(e) => setBpFilter(e.target.value)}
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="off"
                 placeholder="Filter blueprints..."
-                className="pl-9"
+                className="pl-8"
               />
             </div>
           </div>
@@ -476,24 +484,27 @@ export const ExploreView = React.memo(function ExploreView({
         <Separator />
 
         {/* ---- VIRAL HOOK FORMULAS REFERENCE ---- */}
-        <section className="flex flex-col gap-4 pb-6">
+        <section className="flex flex-col gap-3 pb-6">
           <div>
-            <h2 className="text-base font-semibold tracking-tight">
+            <h2 className="text-sm font-semibold tracking-tight tabular-nums">
               Proven Viral Hook Formulas ({hooks.length})
             </h2>
-            <p className="text-sm text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Built-in high-retention Slide 1 patterns available in Micro-Loop, A/B Hook Lab & AI Slideshow generation.
             </p>
           </div>
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
             {hooks.map((h) => (
-              <div key={h.id} className="surface-card flex flex-col gap-2 rounded-2xl p-4">
+              <div
+                key={h.id}
+                className="flex flex-col gap-1.5 rounded-xl border border-border bg-card/85 p-3.5"
+              >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-foreground">{h.name}</span>
+                  <span className="text-[13px] font-semibold text-foreground">{h.name}</span>
                   <Badge variant="secondary">{h.bestVoice}</Badge>
                 </div>
-                <p className="text-xs font-mono text-muted-foreground">{h.pattern}</p>
-                <p className="text-sm text-foreground">"{h.example}"</p>
+                <p className="selectable text-xs font-mono text-muted-foreground">{h.pattern}</p>
+                <p className="selectable text-[13px] text-foreground">"{h.example}"</p>
               </div>
             ))}
           </div>

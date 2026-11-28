@@ -2,8 +2,10 @@ import {
   Add01Icon,
   Alert02Icon,
   Calendar03Icon,
+  Cancel01Icon,
   Compass01Icon,
   DashboardSquare01Icon,
+  Download04Icon,
   Edit02Icon,
   Loading03Icon,
 } from "@hugeicons/core-free-icons";
@@ -37,6 +39,14 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { studioApi } from "@/lib/api";
 import { useStudioFonts } from "@/lib/fonts";
+import {
+  formatShortcut,
+  hasOpenDialog,
+  isEditableElement,
+  isElectron,
+  isMac,
+  isModKey,
+} from "@/lib/platform";
 import type {
   Asset,
   BackgroundJob,
@@ -63,8 +73,40 @@ declare global {
     __viralizDesktop?: {
       isElectron: boolean;
       platform: string;
+      isPackaged?: boolean;
       onMenuAction?: (cb: (action: string) => void) => () => void;
+      onBeforeClose?: (cb: () => Promise<void> | void) => () => void;
+      onUpdateReady?: (cb: (info: { version: string; releaseName?: string }) => void) => () => void;
+      onWindowState?: (
+        cb: (state: { focused: boolean; fullScreen: boolean; maximized: boolean }) => void,
+      ) => () => void;
+      onFocusDeck?: (cb: (deckId: string) => void) => () => void;
+      getInfo?: () => Promise<{
+        version: string;
+        platform: string;
+        dataDir: string;
+        apiUrl: string;
+        isPackaged: boolean;
+      }>;
+      getWindowState?: () => Promise<{
+        focused: boolean;
+        fullScreen: boolean;
+        maximized: boolean;
+      }>;
+      setTheme?: (source: "system" | "light" | "dark") => Promise<{ ok: boolean }>;
+      openExternal?: (url: string) => Promise<{ ok: boolean; error?: string }>;
       revealInFinder?: (absPath: string) => Promise<{ ok: boolean; error?: string }>;
+      installUpdate?: () => Promise<{ ok: boolean }>;
+      dismissUpdate?: (version: string) => Promise<{ ok: boolean }>;
+      setDocumentState?: (state: { title?: string; edited?: boolean }) => Promise<{ ok: boolean }>;
+      setProgress?: (progress: number) => Promise<{ ok: boolean }>;
+      notifyJob?: (payload: {
+        status: "succeeded" | "failed";
+        label: string;
+        error?: string;
+        deckId?: string;
+      }) => Promise<{ ok: boolean }>;
+      startFileDrag?: (filePaths: string[], iconPath?: string) => void;
     };
   }
 }
@@ -94,7 +136,55 @@ export function App() {
     try {
       localStorage.setItem("viraliz-theme", themePreference);
     } catch {}
+    void window.__viralizDesktop?.setTheme?.(themePreference);
   }, [theme, themePreference]);
+
+  const [windowFocused, setWindowFocused] = React.useState(true);
+  const [windowFullScreen, setWindowFullScreen] = React.useState(false);
+  const [readyUpdate, setReadyUpdate] = React.useState<{
+    version: string;
+    releaseName?: string;
+  } | null>(null);
+
+  React.useEffect(() => {
+    document.documentElement.dataset.windowFocused = windowFocused ? "true" : "false";
+    document.documentElement.dataset.fullscreen = windowFullScreen ? "true" : "false";
+  }, [windowFocused, windowFullScreen]);
+
+  React.useEffect(() => {
+    const desktop = window.__viralizDesktop;
+    if (desktop?.isElectron) {
+      void desktop.getWindowState?.().then((s) => {
+        if (!s) return;
+        setWindowFocused(s.focused);
+        setWindowFullScreen(s.fullScreen);
+      });
+      const offWin = desktop.onWindowState?.((s) => {
+        setWindowFocused(s.focused);
+        setWindowFullScreen(s.fullScreen);
+      });
+      const offUpd = desktop.onUpdateReady?.((info) => {
+        setReadyUpdate(info);
+      });
+      const offFocusDeck = desktop.onFocusDeck?.((deckId) => {
+        setWorkspace("editor");
+        setActiveId(deckId);
+      });
+      return () => {
+        offWin?.();
+        offUpd?.();
+        offFocusDeck?.();
+      };
+    }
+    const onFocus = () => setWindowFocused(true);
+    const onBlur = () => setWindowFocused(false);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
 
   const [workspace, setWorkspace] = React.useState<"editor" | "explore" | "library" | "calendar">(
     "editor",
@@ -149,6 +239,7 @@ export function App() {
   const saveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedFlashTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSaveRef = React.useRef<{ id: string; patch: Partial<Slideshow> } | null>(null);
+  const inFlightSaveRef = React.useRef<Promise<void> | null>(null);
   const lastLocalDeckPatchRef = React.useRef<{ id: string; at: number } | null>(null);
   const activeIdRef = React.useRef<string | null>(null);
   activeIdRef.current = activeId;
@@ -295,9 +386,14 @@ export function App() {
         if (job.status === "succeeded") {
           setRenderBust(Date.now());
           toast.success(`${job.label} finished`);
+          const resultObj = job.result as { slideshow?: Slideshow; videoPath?: string } | null;
+          void window.__viralizDesktop?.notifyJob?.({
+            status: "succeeded",
+            label: job.label,
+            deckId: resultObj?.slideshow?.id ?? activeIdRef.current ?? undefined,
+          });
           void studioApi.listSlideshows().then((decks) => {
             setSlideshows(decks);
-            const resultObj = job.result as { slideshow?: Slideshow; videoPath?: string } | null;
             if (resultObj?.slideshow?.id) {
               setActiveId(resultObj.slideshow.id);
               setSlideIndex(0);
@@ -308,6 +404,12 @@ export function App() {
           });
         } else if (job.status === "failed") {
           toast.error(`${job.label} failed: ${job.error ?? "unknown error"}`);
+          void window.__viralizDesktop?.notifyJob?.({
+            status: "failed",
+            label: job.label,
+            error: job.error ?? undefined,
+            deckId: activeIdRef.current ?? undefined,
+          });
         }
       } catch {}
     });
@@ -385,14 +487,17 @@ export function App() {
     };
   }, [lintTextKey, voiceProfile]);
 
-  const flushSave = React.useCallback(() => {
+  const flushSave = React.useCallback(async (): Promise<void> => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = null;
     const pending = pendingSaveRef.current;
-    if (!pending) return;
+    if (!pending) {
+      if (inFlightSaveRef.current) await inFlightSaveRef.current.catch(() => {});
+      return;
+    }
     pendingSaveRef.current = null;
     lastLocalDeckPatchRef.current = { id: pending.id, at: Date.now() };
-    studioApi
+    const req = studioApi
       .updateSlideshow(pending.id, pending.patch)
       .then(() => {
         // Refresh self-echo timestamp on completion so slow saves never falsely wipe undo history
@@ -401,11 +506,39 @@ export function App() {
         if (savedFlashTimerRef.current) clearTimeout(savedFlashTimerRef.current);
         savedFlashTimerRef.current = setTimeout(() => setJustSaved(false), 1600);
       })
-      .catch((err) => toast.error(`Save failed: ${err.message}`))
+      .catch((err) => {
+        toast.error(`Save failed: ${err instanceof Error ? err.message : String(err)}`);
+      })
       .finally(() => {
+        if (inFlightSaveRef.current === req) inFlightSaveRef.current = null;
         if (!pendingSaveRef.current) setSaving(false);
       });
+    inFlightSaveRef.current = req;
+    await req;
   }, []);
+
+  // Safe close / quit flush: Electron IPC handshake + plain-browser keepalive fallback
+  React.useEffect(() => {
+    const offBeforeClose = window.__viralizDesktop?.onBeforeClose?.(() => flushSave());
+    const onBeforeUnload = () => {
+      const pending = pendingSaveRef.current;
+      if (!pending || isElectron) return;
+      pendingSaveRef.current = null;
+      try {
+        void fetch(`/api/slideshows/${encodeURIComponent(pending.id)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(pending.patch),
+          keepalive: true,
+        });
+      } catch {}
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      offBeforeClose?.();
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+  }, [flushSave]);
 
   const pushHistory = React.useCallback((deckId: string, before: Partial<Slideshow>) => {
     const map = historyRef.current;
@@ -633,7 +766,7 @@ export function App() {
       });
       if (res.text && res.text !== block.text) {
         updateTextBlock(blockId, { text: res.text });
-        toast.success("Rewrote slide copy (⌘Z to undo)");
+        toast.success(`Rewrote slide copy (${formatShortcut("Mod+Z")} to undo)`);
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "AI rewrite failed");
@@ -779,17 +912,6 @@ export function App() {
     toast.success("Inserted viral graphic slide");
   };
 
-  const isEditableTarget = (el: Element | null) => {
-    if (!el) return false;
-    const tag = el.tagName;
-    return (
-      tag === "INPUT" ||
-      tag === "TEXTAREA" ||
-      tag === "SELECT" ||
-      (el as HTMLElement).isContentEditable
-    );
-  };
-
   // Keep the latest handlers in a ref so the global key listener is registered once
   const shortcutStateRef = React.useRef({
     workspace,
@@ -820,7 +942,7 @@ export function App() {
   // seamlessly fall back to deck history so Cmd+Z never feels stuck!
   const runUndoOrRedo = React.useCallback((action: "undo" | "redo") => {
     const activeEl = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
-    if (isEditableTarget(activeEl) && activeEl) {
+    if (isEditableElement(activeEl) && activeEl) {
       const beforeVal = "value" in activeEl ? activeEl.value : null;
       const executed = document.execCommand(action);
       const afterVal = "value" in activeEl ? activeEl.value : null;
@@ -832,11 +954,12 @@ export function App() {
   }, []);
 
   React.useEffect(() => {
-    const isElectron = Boolean(window.__viralizDesktop?.isElectron);
     const onKey = (e: KeyboardEvent) => {
+      if (hasOpenDialog()) return;
       const st = shortcutStateRef.current;
-      const typing = isEditableTarget(e.target as Element | null);
-      const mod = e.metaKey || e.ctrlKey;
+      const target = e.target as Element | null;
+      const typing = isEditableElement(target);
+      const mod = isModKey(e);
       const key = e.key.toLowerCase();
 
       if (mod && key === "," && !isElectron) {
@@ -847,6 +970,18 @@ export function App() {
       if (mod && key === "n" && !isElectron) {
         e.preventDefault();
         setNewDeckOpen(true);
+        return;
+      }
+      if (mod && !isElectron && (key === "1" || key === "2" || key === "3" || key === "4")) {
+        e.preventDefault();
+        const map = { "1": "editor", "2": "explore", "3": "library", "4": "calendar" } as const;
+        setWorkspace(map[key]);
+        return;
+      }
+      if (mod && key === "p" && !isElectron) {
+        e.preventDefault();
+        setWorkspace("editor");
+        setViewMode((m) => (m === "tiktok" ? "canvas" : "tiktok"));
         return;
       }
       if (st.workspace !== "editor" || !st.activeSlideshow) return;
@@ -864,13 +999,14 @@ export function App() {
       }
       if (typing) return;
 
-      if (mod && key === "d") {
+      // Single-owner accelerators: in Electron these arrive via the native menu
+      if (!isElectron && mod && key === "d") {
         e.preventDefault();
         st.handleDuplicateSlide(st.slideIndex);
-      } else if (mod && e.shiftKey && key === "e") {
+      } else if (!isElectron && mod && e.shiftKey && key === "e") {
         e.preventDefault();
         setExportHubOpen(true);
-      } else if (mod && key === "e") {
+      } else if (!isElectron && mod && key === "e") {
         e.preventDefault();
         setExportVideoOpen(true);
       } else if (
@@ -878,6 +1014,13 @@ export function App() {
         (e.key === "Backspace" || e.key === "Delete") &&
         st.viewMode === "canvas"
       ) {
+        if (
+          target?.closest(
+            "button, a, aside, [role='slider'], [role='listbox'], [role='option'], [role='menu'], [role='tab']",
+          )
+        ) {
+          return;
+        }
         if (st.selectedOverlayId) {
           e.preventDefault();
           st.handleDeleteOverlay(st.selectedOverlayId);
@@ -885,21 +1028,35 @@ export function App() {
           e.preventDefault();
           st.handleDeleteTextBlock(st.selectedBlockId);
         }
-      } else if (!mod && e.key === "ArrowLeft") {
-        setSlideIndex((i) => Math.max(0, i - 1));
-      } else if (!mod && e.key === "ArrowRight") {
-        setSlideIndex((i) => Math.min(st.activeSlideshow!.slides.length - 1, i + 1));
+      } else if (!mod && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        if (
+          target?.closest(
+            "[role='slider'], [role='radiogroup'], [role='tablist'], [role='listbox'], [role='menu'], input[type='range']",
+          )
+        ) {
+          return;
+        }
+        if (e.key === "ArrowLeft") {
+          setSlideIndex((i) => Math.max(0, i - 1));
+        } else {
+          setSlideIndex((i) => Math.min(st.activeSlideshow!.slides.length - 1, i + 1));
+        }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [runUndoOrRedo]);
 
-  // Electron macOS native menu shortcuts (Cmd+N, Cmd+,, Cmd+1..4, Cmd+E, Shift+Cmd+E, Cmd+Z)
+  // Electron macOS native menu shortcuts (Cmd+N, Cmd+,, Cmd+1..4, Cmd+D, Cmd+E, Shift+Cmd+E, Cmd+P, Cmd+Z)
   React.useEffect(() => {
     const cleanup = window.__viralizDesktop?.onMenuAction?.((action) => {
       if (action === "undo" || action === "redo") {
         runUndoOrRedo(action);
+      } else if (action === "duplicate-slide") {
+        const st = shortcutStateRef.current;
+        if (st.workspace === "editor" && st.activeSlideshow && !hasOpenDialog()) {
+          st.handleDuplicateSlide(st.slideIndex);
+        }
       } else if (action === "open-settings") setSettingsOpen(true);
       else if (action === "open-export-hub") setExportHubOpen(true);
       else if (action === "new-deck") setNewDeckOpen(true);
@@ -950,22 +1107,49 @@ export function App() {
 
   const lintIssueCount = lint?.issues.length ?? 0;
 
-  const isMacElectron =
-    typeof window !== "undefined" &&
-    Boolean(window.__viralizDesktop?.isElectron) &&
-    window.__viralizDesktop?.platform === "darwin";
+  const isMacElectron = isElectron && isMac;
 
   const activeRunningJob = jobs.find((j) => j.status === "running" || j.status === "queued");
 
+  // Sync native window title & macOS edited dot
+  React.useEffect(() => {
+    const title =
+      workspace === "editor"
+        ? activeSlideshow?.title
+          ? `${activeSlideshow.title} — Viraliz`
+          : "Viraliz Studio"
+        : workspace === "explore"
+          ? "Explore — Viraliz"
+          : workspace === "library"
+            ? "Library — Viraliz"
+            : "Calendar — Viraliz";
+    document.title = title;
+    void window.__viralizDesktop?.setDocumentState?.({ title, edited: saving });
+  }, [workspace, activeSlideshow?.title, saving]);
+
+  // Sync macOS Dock / Windows Taskbar progress bar with active background jobs
+  React.useEffect(() => {
+    if (!isElectron) return;
+    if (!activeRunningJob) {
+      void window.__viralizDesktop?.setProgress?.(-1);
+      return;
+    }
+    const p =
+      typeof activeRunningJob.progress === "number" && activeRunningJob.progress > 0
+        ? Math.min(0.99, activeRunningJob.progress / 100)
+        : 2; // indeterminate progress
+    void window.__viralizDesktop?.setProgress?.(p);
+  }, [activeRunningJob?.id, activeRunningJob?.progress, activeRunningJob?.status]);
+
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-background text-foreground">
       <Toaster theme={theme} position="bottom-right" richColors />
 
       {/* ---- TOP CHROME BAR (Apple + Linear Tactile Minimalism) ---- */}
       <header
         className={cn(
-          "surface-chrome electron-drag flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4",
-          isMacElectron && "pl-[84px]",
+          "surface-chrome electron-drag flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border px-3.5",
+          isMacElectron && !windowFullScreen && "pl-[84px]",
         )}
       >
         <div className="flex min-w-0 items-center gap-3">
@@ -1041,10 +1225,36 @@ export function App() {
           )}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="electron-no-drag flex items-center gap-2.5">
+          {/* Non-modal update ready banner */}
+          {readyUpdate && (
+            <div className="flex items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/12 px-2 py-1 text-xs text-sky-700 dark:text-sky-300">
+              <Icon icon={Download04Icon} className="size-3.5 shrink-0" />
+              <span className="font-medium tabular-nums">v{readyUpdate.version} ready</span>
+              <button
+                type="button"
+                onClick={() => void window.__viralizDesktop?.installUpdate?.()}
+                className="rounded bg-sky-600 px-1.5 py-0.5 text-[11px] font-medium text-white hover:bg-sky-500"
+              >
+                Restart
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss update"
+                onClick={() => {
+                  void window.__viralizDesktop?.dismissUpdate?.(readyUpdate.version);
+                  setReadyUpdate(null);
+                }}
+                className="rounded p-0.5 text-sky-700/70 hover:bg-sky-500/15 hover:text-sky-700 dark:text-sky-300/70 dark:hover:text-sky-200"
+              >
+                <Icon icon={Cancel01Icon} className="size-3" />
+              </button>
+            </div>
+          )}
+
           {/* Active background job indicator */}
           {activeRunningJob && (
-            <Badge variant="warning" className="gap-1.5">
+            <Badge variant="warning" className="gap-1.5 tabular-nums">
               <Icon icon={Loading03Icon} className="size-3.5 animate-spin-snappy" />
               {activeRunningJob.label} ({activeRunningJob.progress}%)
             </Badge>
@@ -1061,9 +1271,9 @@ export function App() {
                 );
               }}
               title="Open copy suggestions"
-              className="cursor-pointer"
+              className="rounded-md"
             >
-              <Badge variant={lint.passed ? "warning" : "destructive"} className="gap-1.5">
+              <Badge variant={lint.passed ? "warning" : "destructive"} className="gap-1.5 tabular-nums">
                 <Icon icon={Alert02Icon} className="size-3.5" />
                 {lintIssueCount} {lintIssueCount === 1 ? "suggestion" : "suggestions"}
               </Badge>
@@ -1273,6 +1483,7 @@ export function App() {
               <img
                 src="/logo-mark.png"
                 alt="Viraliz"
+                draggable={false}
                 className="size-14 rounded-2xl object-contain shadow-[0_8px_24px_rgba(0,0,0,0.65),0_0_0_1px_rgba(255,255,255,0.1)]"
               />
               <h2 className="text-lg font-semibold">Welcome to Viraliz Studio</h2>

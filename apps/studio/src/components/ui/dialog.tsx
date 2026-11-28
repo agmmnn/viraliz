@@ -25,7 +25,7 @@ export const DialogContent = React.forwardRef<
       {children}
       <DialogPrimitive.Close
         aria-label="Close"
-        className="absolute right-4 top-4 rounded-lg p-2 text-muted-foreground transition-colors hover:bg-[var(--tint-hover)] hover:text-foreground"
+        className="absolute right-4 top-4 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-[var(--tint-hover)] hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >
         <Icon icon={Cancel01Icon} className="size-4" />
       </DialogPrimitive.Close>

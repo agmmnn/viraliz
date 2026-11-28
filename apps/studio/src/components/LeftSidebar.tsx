@@ -8,11 +8,12 @@ import {
   NewsIcon,
 } from "@hugeicons/core-free-icons";
 import * as React from "react";
-import { MenuItem, MOD_KEY, Popover } from "@/components/HeaderMenus";
+import { MenuItem, Popover } from "@/components/HeaderMenus";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Separator } from "@/components/ui/separator";
 import { studioApi } from "@/lib/api";
+import { formatShortcut } from "@/lib/platform";
 import type { Slide, Slideshow } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -53,7 +54,7 @@ function InsertGap({ onInsert }: { onInsert: () => void }) {
         onClick={onInsert}
         aria-label="Insert photo slide here"
         title="Insert photo slide here"
-        className="absolute inset-x-2 top-1/2 flex h-5 -translate-y-1/2 cursor-pointer items-center opacity-0 transition-opacity duration-150 focus-visible:opacity-100 group-hover/gap:opacity-100"
+        className="absolute inset-x-2 top-1/2 flex h-5 -translate-y-1/2 items-center opacity-0 transition-opacity duration-150 focus-visible:opacity-100 group-hover/gap:opacity-100"
       >
         <span className="h-px flex-1 bg-sky-400/70" />
         <span className="flex size-5 items-center justify-center rounded-full bg-sky-500 text-white shadow-sm">
@@ -97,10 +98,30 @@ export const LeftSidebar = React.memo(function LeftSidebar({
     endDrag();
   };
 
+  const listRef = React.useRef<HTMLDivElement>(null);
+
+  const handleOptionKeyDown = (e: React.KeyboardEvent<HTMLDivElement>, idx: number) => {
+    if (!activeSlideshow) return;
+    const count = activeSlideshow.slides.length;
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowDown") nextIdx = Math.min(count - 1, idx + 1);
+    else if (e.key === "ArrowUp") nextIdx = Math.max(0, idx - 1);
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = count - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onSelectSlide(nextIdx);
+    requestAnimationFrame(() => {
+      const options = listRef.current?.querySelectorAll<HTMLElement>('[role="option"]');
+      options?.[nextIdx]?.focus();
+    });
+  };
+
   return (
-    <aside className="surface-panel flex h-full w-[296px] shrink-0 flex-col border-r border-border">
-      <div className="flex h-12 shrink-0 items-center justify-between px-4">
-        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+    <aside className="surface-panel flex h-full w-[280px] shrink-0 flex-col border-r border-border">
+      <div className="flex h-10 shrink-0 items-center justify-between px-3.5">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
           Slides
         </span>
         {activeSlideshow && (
@@ -112,10 +133,15 @@ export const LeftSidebar = React.memo(function LeftSidebar({
 
       <Separator />
 
-      <div className="flex flex-1 flex-col gap-3 overflow-hidden p-3">
+      <div className="flex flex-1 flex-col gap-2.5 overflow-hidden p-2.5">
         {activeSlideshow ? (
           <>
-            <div className="flex flex-1 flex-col overflow-y-auto pr-0.5">
+            <div
+              ref={listRef}
+              role="listbox"
+              aria-label="Slides"
+              className="flex flex-1 flex-col overflow-y-auto overscroll-contain pr-0.5"
+            >
               {activeSlideshow.slides.map((slide, idx) => {
                 const isActive = idx === slideIndex;
                 const liveImg = slide.imageAssetId
@@ -143,6 +169,9 @@ export const LeftSidebar = React.memo(function LeftSidebar({
                     )}
                     {showDropLine && <div className="mx-2 my-0.5 h-0.5 rounded-full bg-sky-500" />}
                     <div
+                      role="option"
+                      aria-selected={isActive}
+                      tabIndex={isActive ? 0 : -1}
                       draggable
                       onDragStart={(e) => {
                         e.dataTransfer.effectAllowed = "move";
@@ -161,15 +190,16 @@ export const LeftSidebar = React.memo(function LeftSidebar({
                       }}
                       onDragEnd={endDrag}
                       onClick={() => onSelectSlide(idx)}
+                      onKeyDown={(e) => handleOptionKeyDown(e, idx)}
                       className={cn(
-                        "tactile-press group relative flex cursor-pointer items-center gap-3 rounded-xl p-2",
+                        "tactile-press group relative flex items-center gap-2.5 rounded-lg p-1.5",
                         isActive
-                          ? "surface-card ring-[1.5px] ring-sky-400/80"
+                          ? "bg-[var(--tint-active)] ring-[1.5px] ring-[var(--ring-active-slide)]"
                           : "hover:bg-[var(--tint-subtle)]",
                         dragFrom === idx && "opacity-40",
                       )}
                     >
-                      <div className="relative h-[86px] w-[48px] shrink-0 overflow-hidden rounded-lg bg-muted shadow-[0_0_0_1px_var(--border)]">
+                      <div className="relative h-[80px] w-[45px] shrink-0 overflow-hidden rounded-md bg-muted shadow-[0_0_0_1px_var(--border)]">
                         {thumbSrc ? (
                           <img
                             src={thumbSrc}
@@ -187,16 +217,16 @@ export const LeftSidebar = React.memo(function LeftSidebar({
                             }}
                           />
                         )}
-                        <span className="absolute left-1 top-1 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-white tabular-nums">
+                        <span className="absolute left-1 top-1 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-white tabular-nums">
                           {idx + 1}
                         </span>
                       </div>
 
-                      <div className="flex min-w-0 flex-1 flex-col gap-1">
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                         <span className="line-clamp-2 text-[13px] font-medium leading-snug text-foreground">
                           {headline}
                         </span>
-                        <span className="text-xs text-muted-foreground">
+                        <span className="text-xs tabular-nums text-muted-foreground">
                           {format}
                           {extraTexts}
                         </span>
@@ -214,7 +244,7 @@ export const LeftSidebar = React.memo(function LeftSidebar({
                           variant="ghost"
                           className="size-6"
                           aria-label="Duplicate slide"
-                          title={`Duplicate (${MOD_KEY}D)`}
+                          title={`Duplicate (${formatShortcut("Mod+D")})`}
                           onClick={(e) => {
                             e.stopPropagation();
                             onDuplicateSlide(idx);

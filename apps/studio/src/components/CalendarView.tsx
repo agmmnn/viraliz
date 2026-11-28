@@ -113,27 +113,29 @@ export const CalendarView = React.memo(function CalendarView({
   };
 
   return (
-    <div className="stage-ambient flex flex-1 flex-col overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-8 py-7">
+    <div className="stage-ambient flex flex-1 flex-col overflow-y-auto overscroll-contain">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-7 py-6">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="flex size-10 items-center justify-center rounded-xl bg-[var(--tint-hover)] text-foreground">
-              <Icon icon={Calendar03Icon} className="size-5" />
+            <div className="flex size-9 items-center justify-center rounded-lg border border-border bg-card text-foreground">
+              <Icon icon={Calendar03Icon} className="size-4" />
             </div>
             <div>
-              <h1 className="text-lg font-semibold tracking-tight">Calendar & Publishing Queue</h1>
-              <p className="text-sm text-muted-foreground">
+              <h1 className="text-base font-semibold tracking-tight">Calendar & Publishing Queue</h1>
+              <p className="text-xs text-muted-foreground">
                 Schedule slideshows & micro-loops across TikTok, Instagram, YouTube Shorts, or export 1-click Publish Packs.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <Badge variant="secondary">{accounts.length} connected accounts</Badge>
+          <div className="flex items-center gap-2">
+            <Badge variant="secondary" className="tabular-nums">
+              {accounts.length} connected accounts
+            </Badge>
             <Button variant="secondary" disabled={ticking} onClick={() => void handleRunTick()}>
               {ticking ? (
-                <Icon icon={Loading03Icon} className="animate-spin" />
+                <Icon icon={Loading03Icon} className="animate-spin-snappy" />
               ) : (
                 <Icon icon={PlayIcon} />
               )}
@@ -145,7 +147,7 @@ export const CalendarView = React.memo(function CalendarView({
         {/* Schedule Form */}
         <form
           onSubmit={handleSchedule}
-          className="surface-card grid grid-cols-1 gap-3.5 rounded-2xl p-6 md:grid-cols-12"
+          className="grid grid-cols-1 gap-3.5 rounded-xl border border-border bg-card/85 p-5 md:grid-cols-12"
         >
           <div className="flex flex-col gap-1.5 md:col-span-4">
             <label className="text-[13px] font-medium text-muted-foreground">Deck</label>
@@ -260,37 +262,37 @@ export const CalendarView = React.memo(function CalendarView({
         </form>
 
         {/* Scheduled Jobs Queue */}
-        <section className="flex flex-col gap-3">
-          <h2 className="text-base font-semibold tracking-tight">
+        <section className="flex flex-col gap-2.5">
+          <h2 className="text-sm font-semibold tracking-tight tabular-nums">
             Publishing Queue ({calendar.length})
           </h2>
 
           {calendar.length === 0 ? (
-            <div className="surface-well flex flex-col items-center gap-2 rounded-2xl p-10 text-center">
-              <p className="text-sm text-muted-foreground">
-                No scheduled posts yet. Pick a deck above to queue a post or export a Publish Pack with `push-to-android.sh`.
+            <div className="surface-well flex flex-col items-center gap-2 rounded-xl border border-border p-8 text-center">
+              <p className="text-xs text-muted-foreground">
+                No scheduled posts yet. Pick a deck above to queue a post or export a Publish Pack with <code>push-to-android.sh</code>.
               </p>
             </div>
           ) : (
-            <div className="flex flex-col gap-2.5">
+            <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/85">
               {calendar.map((entry) => {
                 const { job, slideshow, account } = entry;
                 const dt = new Date(job.scheduledAt);
                 return (
                   <div
                     key={job.id}
-                    className="surface-card flex flex-wrap items-center justify-between gap-4 rounded-2xl px-5 py-4"
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-[var(--tint-subtle)]"
                   >
-                    <div className="flex min-w-0 flex-col gap-1">
+                    <div className="flex min-w-0 flex-col gap-0.5">
                       <div className="flex items-center gap-2">
-                        <span className="truncate text-[15px] font-semibold text-foreground">
+                        <span className="truncate text-[13px] font-semibold text-foreground">
                           {slideshow?.title ?? job.slideshowId}
                         </span>
                         <Badge variant="secondary">{job.target}</Badge>
                         <Badge variant="secondary">{job.mediaFormat}</Badge>
                         {account && <Badge variant="default">@{account.handle}</Badge>}
                       </div>
-                      <span className="text-xs text-muted-foreground tabular-nums">
+                      <span className="selectable text-xs text-muted-foreground tabular-nums">
                         {dt.toLocaleString()} {job.error ? `· Error: ${job.error}` : ""}
                       </span>
                     </div>

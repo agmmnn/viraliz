@@ -6,8 +6,8 @@
 @layer ui-sdk;
 
 @theme inline {
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "Noto Sans", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, "Cascadia Mono", "Consolas", monospace;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -38,7 +38,7 @@
 /* ---- LIGHT MODE (Apple / Linear Tactile Porcelain) ---- */
 :root {
   color-scheme: light;
-  --radius: 0.625rem;
+  --radius: 0.5rem;
   --background: #f4f4f7;
   --foreground: #111116;
   --card: #ffffff;
@@ -58,6 +58,7 @@
   --border: rgba(15, 15, 25, 0.09);
   --input: rgba(15, 15, 25, 0.1);
   --ring: rgba(15, 15, 25, 0.24);
+  --ring-active-slide: rgba(14, 165, 233, 0.72);
 
   --tint-subtle: rgba(15, 15, 25, 0.04);
   --tint-hover: rgba(15, 15, 25, 0.075);
@@ -88,10 +89,25 @@
   --border: rgba(255, 255, 255, 0.08);
   --input: rgba(255, 255, 255, 0.09);
   --ring: rgba(255, 255, 255, 0.24);
+  --ring-active-slide: rgba(56, 189, 248, 0.8);
 
   --tint-subtle: rgba(255, 255, 255, 0.045);
   --tint-hover: rgba(255, 255, 255, 0.075);
   --tint-active: rgba(255, 255, 255, 0.12);
+}
+
+/* Native macOS inactive window dimming */
+:root[data-window-focused="false"] {
+  --ring-active-slide: rgba(15, 15, 25, 0.22);
+}
+:root.dark[data-window-focused="false"] {
+  --ring-active-slide: rgba(255, 255, 255, 0.22);
+}
+:root[data-window-focused="false"] ::selection {
+  background-color: rgba(113, 113, 122, 0.26);
+}
+:root[data-window-focused="false"] header.surface-chrome {
+  opacity: 0.92;
 }
 
 * {
@@ -117,6 +133,78 @@ body,
   color: var(--foreground);
   font-family: var(--font-sans);
   overflow: hidden;
+  overscroll-behavior: none;
+}
+
+html {
+  cursor: default;
+}
+
+@layer base {
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  [role="option"],
+  summary,
+  label {
+    cursor: default;
+  }
+
+  a[href^="http"],
+  a[href^="mailto:"] {
+    cursor: pointer;
+  }
+
+  input,
+  textarea,
+  [contenteditable="true"] {
+    cursor: text;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  nav,
+  header,
+  footer,
+  aside,
+  [role="toolbar"],
+  [role="tablist"],
+  [role="menu"],
+  [role="listbox"],
+  button,
+  [role="button"],
+  label {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .selectable,
+  [role="alert"],
+  [role="status"],
+  [data-sonner-toast],
+  pre,
+  code,
+  td {
+    user-select: text;
+    -webkit-user-select: text;
+    cursor: text;
+  }
+
+  img,
+  svg {
+    -webkit-user-drag: none;
+    user-drag: none;
+  }
+
+  :focus {
+    outline: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
 }
 
 /* Tactile Apple/Linear surfaces — zero expensive full-window backdrop-filter on static chrome */
@@ -303,8 +391,8 @@ body,
   position: relative;
   display: inline-flex;
   align-items: center;
-  padding: 4px;
-  border-radius: 12px;
+  padding: 3px;
+  border-radius: 10px;
   background: rgba(15, 15, 25, 0.055);
   box-shadow:
     inset 0 1px 2px rgba(15, 15, 25, 0.07),
@@ -344,7 +432,7 @@ body,
   top: var(--segmented-control-indicator-top, 0px);
   width: var(--segmented-control-indicator-width, 0px);
   height: var(--segmented-control-indicator-height, 0px);
-  border-radius: 8px;
+  border-radius: 7px;
   background: linear-gradient(180deg, #ffffff 0%, #f8f8fb 100%);
   box-shadow:
     0 1px 3px rgba(15, 15, 25, 0.12),
@@ -367,13 +455,13 @@ body,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding: 7px 14px;
-  font-size: 13.5px;
+  gap: 6px;
+  padding: 5px 12px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--muted-foreground);
-  border-radius: 8px;
-  cursor: pointer;
+  border-radius: 7px;
+  cursor: default;
   user-select: none;
   transition: color 140ms ease;
 }
@@ -388,8 +476,8 @@ body,
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
-  padding: 4px;
-  border-radius: 12px;
+  padding: 3px;
+  border-radius: 10px;
   background: rgba(15, 15, 25, 0.055);
   box-shadow:
     inset 0 1px 2px rgba(15, 15, 25, 0.07),
@@ -408,7 +496,7 @@ body,
   top: var(--active-tab-top, 0px);
   width: var(--active-tab-width, 0px);
   height: var(--active-tab-height, 0px);
-  border-radius: 8px;
+  border-radius: 7px;
   background: linear-gradient(180deg, #ffffff 0%, #f8f8fb 100%);
   box-shadow:
     0 1px 3px rgba(15, 15, 25, 0.12),
@@ -431,12 +519,12 @@ body,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  height: 36px;
-  font-size: 13.5px;
+  gap: 6px;
+  height: 32px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--muted-foreground);
-  cursor: pointer;
+  cursor: default;
   user-select: none;
   transition: color 140ms ease;
 }
@@ -450,13 +538,13 @@ body,
   position: relative;
   display: inline-flex;
   align-items: center;
-  width: 40px;
-  height: 24px;
+  width: 38px;
+  height: 22px;
   border-radius: 999px;
-  padding: 3px;
+  padding: 2px;
   background: rgba(15, 15, 25, 0.16);
   box-shadow: inset 0 1px 2px rgba(15, 15, 25, 0.2);
-  cursor: pointer;
+  cursor: default;
   transition: background-color 160ms var(--ease-out-tactile);
 }
 .dark .uisdk-switch {
@@ -505,7 +593,11 @@ body,
 .electron-drag button,
 .electron-drag a,
 .electron-drag input,
+.electron-drag textarea,
 .electron-drag select,
+.electron-drag [role="button"],
+.electron-drag [role="menuitem"],
+.electron-drag [role="tab"],
 .electron-drag [role="radiogroup"],
 .electron-drag [role="radio"] {
   -webkit-app-region: no-drag;

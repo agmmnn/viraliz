@@ -1,6 +1,7 @@
 import {
   CheckmarkCircle02Icon,
   Copy01Icon,
+  DragDropVerticalIcon,
   Film01Icon,
   FolderLibraryIcon,
   Image02Icon,
@@ -23,6 +24,7 @@ import {
 import { Icon } from "@/components/ui/icon";
 import { Separator } from "@/components/ui/separator";
 import { studioApi } from "@/lib/api";
+import { isElectron } from "@/lib/platform";
 import type { MobileShareResult, Slideshow } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -93,13 +95,8 @@ export function ExportHubModal({
   };
 
   const handleRevealPath = async (absPath: string) => {
-    const desktop = (
-      window as unknown as {
-        __viralizDesktop?: { revealInFinder?: (p: string) => Promise<{ ok: boolean; error?: string }> };
-      }
-    ).__viralizDesktop;
-    if (desktop?.revealInFinder) {
-      const res = await desktop.revealInFinder(absPath);
+    if (window.__viralizDesktop?.revealInFinder) {
+      const res = await window.__viralizDesktop.revealInFinder(absPath);
       if (!res.ok) toast.error(res.error ?? "Could not open in Finder");
       return;
     }
@@ -107,8 +104,13 @@ export function ExportHubModal({
     toast.success("Copied local file path to clipboard");
   };
 
-  const isElectron = Boolean(
-    (window as unknown as { __viralizDesktop?: { isElectron?: boolean } }).__viralizDesktop?.isElectron,
+  const slideFiles = React.useMemo(
+    () => (share?.files ?? []).filter((f) => f.kind === "slide" && f.path),
+    [share?.files],
+  );
+  const videoFile = React.useMemo(
+    () => (share?.files ?? []).find((f) => f.kind === "video" && f.path) ?? null,
+    [share?.files],
   );
 
   return (
@@ -139,7 +141,9 @@ export function ExportHubModal({
                   dangerouslySetInnerHTML={{ __html: share.qrSvg }}
                 />
               ) : (
-                <span className="px-3 text-center text-xs text-red-600">{error ?? "Unavailable"}</span>
+                <span className="selectable px-3 text-center text-xs text-red-600">
+                  {error ?? "Unavailable"}
+                </span>
               )}
             </div>
 
@@ -147,7 +151,7 @@ export function ExportHubModal({
               <div className="flex flex-wrap items-center gap-1.5">
                 <Badge variant="success">Local Wi-Fi · Zero Cloud</Badge>
                 {share && (
-                  <Badge variant="secondary">
+                  <Badge variant="secondary" className="tabular-nums">
                     {share.slideCount} slides{share.hasVideo ? " + MP4" : ""}
                   </Badge>
                 )}
@@ -207,11 +211,56 @@ export function ExportHubModal({
             </Button>
           </div>
 
+          {/* ---- NATIVE DRAG-OUT TO FINDER / AIRDROP (Electron only) ---- */}
+          {isElectron && (slideFiles.length > 0 || videoFile) && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-[var(--tint-subtle)] px-3 py-2">
+              <span className="text-[11px] font-medium text-muted-foreground">
+                Drag to Finder / AirDrop:
+              </span>
+              {slideFiles.length > 0 && (
+                <div
+                  draggable
+                  onDragStart={(e) => {
+                    e.preventDefault();
+                    window.__viralizDesktop?.startFileDrag?.(
+                      slideFiles.map((f) => f.path),
+                      slideFiles[0]?.path,
+                    );
+                  }}
+                  title="Drag all rendered slides directly into Finder, AirDrop, or Messages"
+                  className="inline-flex cursor-grab items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-foreground shadow-xs hover:bg-[var(--tint-hover)] active:cursor-grabbing"
+                >
+                  <Icon icon={DragDropVerticalIcon} className="size-3 text-muted-foreground" />
+                  <Icon icon={Image02Icon} className="size-3.5 text-sky-500" />
+                  <span className="tabular-nums">{slideFiles.length} Slides (JPG)</span>
+                </div>
+              )}
+              {videoFile && (
+                <div
+                  draggable
+                  onDragStart={(e) => {
+                    e.preventDefault();
+                    window.__viralizDesktop?.startFileDrag?.(
+                      [videoFile.path],
+                      slideFiles[0]?.path,
+                    );
+                  }}
+                  title="Drag rendered MP4 directly into Finder, AirDrop, or TikTok"
+                  className="inline-flex cursor-grab items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-foreground shadow-xs hover:bg-[var(--tint-hover)] active:cursor-grabbing"
+                >
+                  <Icon icon={DragDropVerticalIcon} className="size-3 text-muted-foreground" />
+                  <Icon icon={Film01Icon} className="size-3.5 text-emerald-500" />
+                  <span>Video (MP4)</span>
+                </div>
+              )}
+            </div>
+          )}
+
           <Separator />
 
           {/* ---- EXPORT FORMATS STATUS ---- */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <div className="flex items-center gap-2 text-xs tabular-nums text-muted-foreground">
               <Icon icon={Image02Icon} className="size-4" />
               <span>
                 {share ? `${share.slideCount} rendered JPEGs` : "Ready to render"}
