@@ -22,6 +22,7 @@ import { ExportHubModal } from "@/components/ExportHubModal";
 import { AppMenu, DeckSwitcher, ExportMenu, type ThemePreference } from "@/components/HeaderMenus";
 import { LeftSidebar } from "@/components/LeftSidebar";
 import { LibraryView } from "@/components/LibraryView";
+import { OnboardingModal } from "@/components/OnboardingModal";
 import { RightInspector } from "@/components/RightInspector";
 import { SettingsModal } from "@/components/SettingsModal";
 import {
@@ -140,6 +141,7 @@ export function App() {
   const [exportVideoOpen, setExportVideoOpen] = React.useState(false);
   const [exportHubOpen, setExportHubOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const [onboardingOpen, setOnboardingOpen] = React.useState(false);
   const [iosFolderOpen, setIosFolderOpen] = React.useState(false);
   const [editorialOpen, setEditorialOpen] = React.useState(false);
   const [collageOpen, setCollageOpen] = React.useState(false);
@@ -195,6 +197,13 @@ export function App() {
       if (prev && decks.some((d) => d.id === prev)) return prev;
       return decks[0]?.id ?? null;
     });
+    if (decks.length === 0) {
+      try {
+        if (!localStorage.getItem("viraliz-onboarded")) {
+          setOnboardingOpen(true);
+        }
+      } catch {}
+    }
     // Load slower system status/settings probe asynchronously so UI paints instantly
     void studioApi
       .status()
@@ -964,6 +973,7 @@ export function App() {
             themePreference={themePreference}
             onChangeTheme={setThemePreference}
             onOpenSettings={() => setSettingsOpen(true)}
+            onOpenOnboarding={() => setOnboardingOpen(true)}
           />
 
           {/* Primary Workspace Switcher (@ui-sdk/react) */}
@@ -1349,6 +1359,21 @@ export function App() {
         onChangeAiProvider={(p) => {
           setAiProvider(p);
           void studioApi.updateSettings({ aiProvider: p }).catch(() => {});
+        }}
+      />
+
+      <OnboardingModal
+        open={onboardingOpen}
+        onOpenChange={setOnboardingOpen}
+        products={products}
+        aiProvider={aiProvider}
+        onChangeAiProvider={(p) => {
+          setAiProvider(p);
+          void studioApi.updateSettings({ aiProvider: p }).catch(() => {});
+        }}
+        onCompleted={async () => {
+          setWorkspace("editor");
+          await loadWorkspace();
         }}
       />
 

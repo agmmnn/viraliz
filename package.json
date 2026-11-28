@@ -19,7 +19,8 @@
     "mcp:http": "bun run packages/mcp/src/http.ts"
   },
   "trustedDependencies": [
-    "electron"
+    "electron",
+    "ffmpeg-static"
   ],
   "overrides": {
     "@types/node": "22.20.7"

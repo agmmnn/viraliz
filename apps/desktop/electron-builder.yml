@@ -10,6 +10,8 @@ files:
 extraResources:
   - from: dist/viraliz-daemon
     to: viraliz-daemon
+  - from: dist/bin/ffmpeg
+    to: bin/ffmpeg
   - from: ../studio/dist
     to: studio-dist
   - from: ../../packages/renderer/assets/fonts
@@ -19,6 +21,7 @@ mac:
   category: public.app-category.video
   hardenedRuntime: true
   gatekeeperAssess: false
+  notarize: false
   entitlements: entitlements.mac.plist
   entitlementsInherit: entitlements.mac.plist
   target:
@@ -28,6 +31,7 @@ mac:
         - x64
 dmg:
   title: Viraliz Studio
+  sign: true
   backgroundColor: "#09090c"
   contents:
     - x: 140

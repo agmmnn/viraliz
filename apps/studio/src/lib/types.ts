@@ -187,19 +187,28 @@ export interface Blueprint {
   id: string;
   name: string;
   niche: string;
-  description: string;
+  platform?: PlatformProfile;
   sourceUrl: string | null;
+  sourceHandle?: string | null;
+  views?: number | null;
+  followers?: number | null;
+  hookPattern?: string;
+  look?: {
+    description?: string;
+    paletteWords?: string;
+    lighting?: string;
+  };
+  music?: MusicTrack | null;
   tags: string[];
+  favourite?: boolean;
   slides: Array<{
+    index?: number;
     role: string;
-    layoutNotes: string;
-    sampleCopy: string;
+    kind?: "photo" | "graphic" | "text-card";
+    visualDescription?: string;
+    searchQueries?: string[];
+    texts?: TextBlock[];
   }>;
-  metrics?: {
-    views?: number | null;
-    likes?: number | null;
-    saves?: number | null;
-  } | null;
   createdAt: number;
 }
 

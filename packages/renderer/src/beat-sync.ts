@@ -1,4 +1,12 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+
+/** Resolve bundled static FFmpeg (packaged Electron app) first, falling back to system `ffmpeg`. */
+export function resolveFfmpegBinary(): string {
+  const custom = process.env.VIRALIZ_FFMPEG_PATH?.trim();
+  if (custom && existsSync(custom)) return custom;
+  return "ffmpeg";
+}
 
 /**
  * Mirrors TikTok 48.0.3 `BeatTrackingData`
@@ -229,7 +237,7 @@ export async function analyzeAudioBeats(audioPath: string): Promise<BeatTracking
 
   await new Promise<void>((resolve, reject) => {
     const proc = spawn(
-      "ffmpeg",
+      resolveFfmpegBinary(),
       ["-v", "error", "-i", audioPath, "-ac", "1", "-ar", String(sampleRate), "-f", "f32le", "pipe:1"],
       { stdio: ["ignore", "pipe", "pipe"] },
     );

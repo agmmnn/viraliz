@@ -8,14 +8,22 @@
   "main": "src/main.cjs",
   "scripts": {
     "start": "bun run scripts/ensure-electron.mjs && electron .",
-    "typecheck": "node --check src/main.cjs && node --check src/preload.cjs && node --check scripts/ensure-electron.mjs",
+    "typecheck": "node --check src/main.cjs && node --check src/preload.cjs && node --check scripts/ensure-electron.mjs && node --check scripts/bundle-ffmpeg.mjs",
+    "build:ffmpeg": "bun run scripts/bundle-ffmpeg.mjs",
     "build:sidecar": "mkdir -p dist && bun build --compile ../../packages/server/src/index.ts --outfile dist/viraliz-daemon",
-    "pack:mac": "bun run --cwd ../studio build && bun run build:sidecar && CSC_IDENTITY_AUTO_DISCOVERY=false bunx electron-builder --mac dmg --arm64 --publish never"
+    "pack:mac": "bun run --cwd ../studio build && bun run build:ffmpeg && bun run build:sidecar && CSC_IDENTITY_AUTO_DISCOVERY=false bunx electron-builder --mac dmg --arm64 --publish never",
+    "pack:mac:signed": "bun run --cwd ../studio build && bun run build:ffmpeg && bun run build:sidecar && bunx electron-builder --mac dmg --arm64 --publish never && xcrun notarytool submit release/Viraliz-0.1.0-arm64.dmg --keychain-profile viraliz-notary --wait && xcrun stapler staple release/Viraliz-0.1.0-arm64.dmg",
+    "release:mac": "bun run pack:mac:signed"
   },
   "trustedDependencies": [
-    "electron"
+    "electron",
+    "ffmpeg-static"
   ],
   "devDependencies": {
-    "electron": "^45.5.0"
+    "electron": "^45.5.0",
+    "ffmpeg-static": "^5.3.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

@@ -436,10 +436,12 @@ export function AppMenu({
   themePreference,
   onChangeTheme,
   onOpenSettings,
+  onOpenOnboarding,
 }: {
   themePreference: ThemePreference;
   onChangeTheme: (t: ThemePreference) => void;
   onOpenSettings: () => void;
+  onOpenOnboarding: () => void;
 }) {
   const [open, setOpen] = React.useState(false);
   const close = React.useCallback(() => setOpen(false), []);
@@ -494,6 +496,15 @@ export function AppMenu({
       </div>
 
       <div className="mt-1 border-t border-border pt-1">
+        <MenuItem
+          icon={SparklesIcon}
+          label="Quick Setup Wizard"
+          hint="3-step onboarding: product, style & first deck"
+          onSelect={() => {
+            close();
+            onOpenOnboarding();
+          }}
+        />
         <MenuItem
           icon={Settings02Icon}
           label="Settings & Integrations"

@@ -7,6 +7,7 @@ import {
   analyzeAudioBeats,
   type BeatSyncPlan,
   planBeatSyncedDurations,
+  resolveFfmpegBinary,
 } from "./beat-sync.ts";
 import { renderSlideOverlaysToPngBuffers, renderSlideshowToDisk } from "./render.ts";
 
@@ -58,7 +59,7 @@ export interface VideoExportResult {
 
 function runFfmpeg(args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    const proc = spawn("ffmpeg", args, { stdio: ["ignore", "pipe", "pipe"] });
+    const proc = spawn(resolveFfmpegBinary(), args, { stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";
     proc.stderr.on("data", (d) => {
       stderr = (stderr + d.toString("utf8")).slice(-4000);

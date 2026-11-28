@@ -1,8 +1,13 @@
-const { app, BrowserWindow, Menu, shell, ipcMain, nativeImage, nativeTheme } = require("electron");
+const { app, BrowserWindow, Menu, shell, ipcMain, nativeImage, nativeTheme, dialog } = require("electron");
 const { spawn } = require("node:child_process");
 const { existsSync, readFileSync, statSync } = require("node:fs");
 const { homedir } = require("node:os");
 const { join, resolve } = require("node:path");
+
+let autoUpdater = null;
+try {
+  ({ autoUpdater } = require("electron-updater"));
+} catch {}
 
 let mainWindow = null;
 let daemonChild = null;
@@ -86,12 +91,14 @@ async function startDaemonSidecar() {
   const packagedSidecar = join(process.resourcesPath || "", "viraliz-daemon");
 
   if (app.isPackaged && existsSync(packagedSidecar)) {
+    const bundledFfmpeg = join(process.resourcesPath || "", "bin", "ffmpeg");
     daemonChild = spawn(packagedSidecar, [], {
       env: {
         ...process.env,
         VIRALIZ_PORT: String(port),
         VIRALIZ_STATIC_DIR: join(process.resourcesPath || "", "studio-dist"),
         VIRALIZ_FONTS_DIR: join(process.resourcesPath || "", "fonts"),
+        ...(existsSync(bundledFfmpeg) ? { VIRALIZ_FFMPEG_PATH: bundledFfmpeg } : {}),
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -147,6 +154,20 @@ function buildAppMenu() {
             label: "Viraliz",
             submenu: [
               { role: "about" },
+              {
+                label: "Check for Updates...",
+                click: () => {
+                  if (!app.isPackaged || !autoUpdater) {
+                    void dialog.showMessageBox({
+                      type: "info",
+                      title: "Viraliz Updates",
+                      message: "Auto-updates are active in packaged .dmg releases.",
+                    });
+                    return;
+                  }
+                  void autoUpdater.checkForUpdatesAndNotify().catch(() => {});
+                },
+              },
               { type: "separator" },
               {
                 label: "Settings & Integrations...",
@@ -309,6 +330,24 @@ if (!gotLock) {
     try {
       activeStudioUrl = await startDaemonSidecar();
       await createMainWindow(activeStudioUrl);
+      if (app.isPackaged && autoUpdater) {
+        autoUpdater.autoDownload = true;
+        autoUpdater.on("update-downloaded", (info) => {
+          void dialog
+            .showMessageBox({
+              type: "info",
+              title: "Update Ready",
+              message: `Viraliz ${info.version} has been downloaded.`,
+              detail: "Restart Viraliz now to install the latest version.",
+              buttons: ["Restart & Install", "Later"],
+              defaultId: 0,
+            })
+            .then(({ response }) => {
+              if (response === 0) autoUpdater.quitAndInstall();
+            });
+        });
+        void autoUpdater.checkForUpdates().catch(() => {});
+      }
     } catch (err) {
       process.stderr.write(`Failed to start Viraliz Desktop: ${err?.message || err}\n`);
       app.quit();
