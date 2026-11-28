@@ -16,7 +16,7 @@ const ExtractedBlueprintSchema = z.object({
   name: z.string().min(1),
   niche: z.string().default("general"),
   hookPattern: z.string().default(""),
-  look: BlueprintLookSchema.default({}),
+  look: BlueprintLookSchema.prefault({}),
   slides: z.array(BlueprintSlideSchema).min(1),
 });
 

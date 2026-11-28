@@ -33,7 +33,7 @@
     "@viraliz/renderer": "workspace:*",
     "@viraliz/scrapers": "workspace:*",
     "@viraliz/server": "workspace:*",
-    "@types/bun": "latest",
-    "typescript": "^5.8.2"
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
   }
 }

@@ -38,4 +38,6 @@ dmg:
       path: /Applications
 publish:
   provider: github
+  owner: agmmnn
+  repo: viraliz
   releaseType: draft

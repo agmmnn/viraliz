@@ -12,6 +12,6 @@
   "dependencies": {
     "@viraliz/core": "workspace:*",
     "@viraliz/renderer": "workspace:*",
-    "playwright-core": "^1.52.0"
+    "playwright-core": "^1.65.1"
   }
 }

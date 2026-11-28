@@ -2,18 +2,20 @@
   "name": "@viraliz/desktop",
   "version": "0.1.0",
   "private": true,
+  "author": "Viraliz Contributors",
+  "repository": "https://github.com/agmmnn/viraliz",
   "description": "Viraliz Desktop — Native macOS Electron shell hosting Viraliz Studio and the Bun local daemon sidecar",
   "main": "src/main.cjs",
   "scripts": {
     "start": "bun run scripts/ensure-electron.mjs && electron .",
     "typecheck": "node --check src/main.cjs && node --check src/preload.cjs && node --check scripts/ensure-electron.mjs",
     "build:sidecar": "mkdir -p dist && bun build --compile ../../packages/server/src/index.ts --outfile dist/viraliz-daemon",
-    "pack:mac": "bun run --cwd ../studio build && bun run build:sidecar && bunx electron-builder --mac dmg"
+    "pack:mac": "bun run --cwd ../studio build && bun run build:sidecar && CSC_IDENTITY_AUTO_DISCOVERY=false bunx electron-builder --mac dmg --arm64 --publish never"
   },
   "trustedDependencies": [
     "electron"
   ],
   "devDependencies": {
-    "electron": "^35.2.0"
+    "electron": "^45.5.0"
   }
 }

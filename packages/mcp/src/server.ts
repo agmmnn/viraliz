@@ -387,7 +387,7 @@ export function createMcpServer(store: Store): McpServer {
           paletteWords: z.string().default(""),
           lighting: z.string().default(""),
         })
-        .default({}),
+        .default({ description: "", paletteWords: "", lighting: "" }),
       slides: z.array(BlueprintSlideSchema).min(1),
       tags: z.array(z.string()).default([]),
       favourite: z.boolean().default(false),

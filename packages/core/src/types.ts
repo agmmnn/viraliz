@@ -120,7 +120,7 @@ export const ProductSchema = z.object({
   url: z.string().nullable().default(null),
   niche: z.string().default("general"),
   mentionMode: MentionModeSchema.default("caption-only"),
-  brief: BrandBriefSchema.default({}),
+  brief: BrandBriefSchema.prefault({}),
   /** Optional local library asset ID of the product/app icon (auto-fetched on onboarding). */
   iconAssetId: z.string().nullable().optional(),
   /** Optional local library asset IDs of App Store / product screenshots. */
@@ -201,7 +201,7 @@ export const BlueprintSchema = z.object({
   views: z.number().int().nonnegative().nullable().default(null),
   followers: z.number().int().nonnegative().nullable().default(null),
   hookPattern: z.string().default(""),
-  look: BlueprintLookSchema.default({}),
+  look: BlueprintLookSchema.prefault({}),
   music: MusicTrackSchema.nullable().default(null),
   slides: z.array(BlueprintSlideSchema).min(1),
   tags: z.array(z.string()).default([]),
