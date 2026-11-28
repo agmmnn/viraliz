@@ -32,6 +32,7 @@ import {
 import { exportPublishPack, runSchedulerTick } from "@viraliz/publishers";
 import {
   analyzeAudioBeats,
+  BUNDLED_FONTS_DIR,
   buildSlideHtml,
   closeBrowser,
   exportSlideshowVideo,
@@ -60,6 +61,12 @@ function guessMime(filePath: string): string {
       return "text/css; charset=utf-8";
     case ".svg":
       return "image/svg+xml";
+    case ".otf":
+      return "font/otf";
+    case ".ttf":
+      return "font/ttf";
+    case ".woff2":
+      return "font/woff2";
     case ".png":
       return "image/png";
     case ".webp":
@@ -322,6 +329,18 @@ export async function startViralizServer(options?: {
       // ---- 4. Catalog & Metadata ----
       if (path === "/api/fonts" && method === "GET") {
         sendJson(res, 200, FONT_CATALOG);
+        return;
+      }
+      // Bundled font files so the Studio UI can preview fonts in their own typeface.
+      // Only files named in FONT_CATALOG are served (no path traversal).
+      if (path.startsWith("/api/fonts/file/") && method === "GET") {
+        const file = decodeURIComponent(path.slice("/api/fonts/file/".length));
+        const known = FONT_CATALOG.some((f) => f.localFontFaces?.some((face) => face.file === file));
+        if (!known) {
+          sendJson(res, 404, { error: "Unknown font file" });
+          return;
+        }
+        streamFileWithRanges(req, res, join(BUNDLED_FONTS_DIR, file));
         return;
       }
       if (path === "/api/hooks" && method === "GET") {

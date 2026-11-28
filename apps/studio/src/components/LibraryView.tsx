@@ -200,7 +200,7 @@ export const LibraryView = React.memo(function LibraryView({
                 <div>
                   <h2 className="text-[15px] font-semibold">One-Click App Store / Website Onboarding</h2>
                   <p className="text-sm text-muted-foreground">
-                    Paste any Apple App Store or website URL — Viraliz fetches metadata, screenshots, niche, and value props automatically.
+                    Paste any App Store or website link. Viraliz fetches metadata, screenshots, niche, and value props automatically.
                   </p>
                 </div>
               </div>

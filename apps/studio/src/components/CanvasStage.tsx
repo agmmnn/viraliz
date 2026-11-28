@@ -29,6 +29,8 @@ interface CanvasStageProps {
   onMoveBlock: (blockId: string, x: number, y: number) => void;
   onToggleSafeZones: () => void;
   onChangeViewMode: (mode: "canvas" | "tiktok" | "video") => void;
+  onEditSlide: (idx: number) => void;
+  onEditCaption: () => void;
 }
 
 const DIMS = {
@@ -50,6 +52,8 @@ export const CanvasStage = React.memo(function CanvasStage({
   onMoveBlock,
   onToggleSafeZones,
   onChangeViewMode,
+  onEditSlide,
+  onEditCaption,
 }: CanvasStageProps) {
   const slide: Slide | undefined = slideshow.slides[slideIndex];
   const dims = DIMS[slideshow.platform] ?? DIMS["tiktok-9x16"];
@@ -369,6 +373,7 @@ export const CanvasStage = React.memo(function CanvasStage({
             size="sm"
             variant={viewMode === "video" ? "secondary" : "ghost"}
             disabled={!hasVideo}
+            title={hasVideo ? "Watch the exported MP4" : "Export an MP4 first to preview it here"}
             className="h-8 rounded-full px-3.5 text-[13px]"
             onClick={(e) => {
               e.stopPropagation();
@@ -387,6 +392,8 @@ export const CanvasStage = React.memo(function CanvasStage({
           product={product}
           slideIndex={slideIndex}
           onSelectSlide={onSelectSlide}
+          onEditSlide={onEditSlide}
+          onEditCaption={onEditCaption}
         />
       ) : (
       <>
@@ -515,6 +522,8 @@ export const CanvasStage = React.memo(function CanvasStage({
             variant="ghost"
             className="size-8 rounded-full"
             disabled={slideIndex <= 0}
+            aria-label="Previous slide"
+            title="Previous slide (←)"
             onClick={(e) => {
               e.stopPropagation();
               onSelectSlide(Math.max(0, slideIndex - 1));
@@ -530,6 +539,8 @@ export const CanvasStage = React.memo(function CanvasStage({
             variant="ghost"
             className="size-8 rounded-full"
             disabled={slideIndex >= slideshow.slides.length - 1}
+            aria-label="Next slide"
+            title="Next slide (→)"
             onClick={(e) => {
               e.stopPropagation();
               onSelectSlide(Math.min(slideshow.slides.length - 1, slideIndex + 1));
@@ -542,6 +553,7 @@ export const CanvasStage = React.memo(function CanvasStage({
           <Button
             size="sm"
             variant={showSafeZones ? "secondary" : "outline"}
+            title="Show where TikTok's buttons and caption cover the slide"
             className={cn(
               "h-9 rounded-full px-3.5 text-[13px]",
               showSafeZones &&
@@ -553,7 +565,7 @@ export const CanvasStage = React.memo(function CanvasStage({
             }}
           >
             <Icon icon={Shield01Icon} />
-            Safe Zones
+            Safe zones
           </Button>
         )}
         <Badge variant="secondary" className="font-mono text-xs">

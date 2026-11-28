@@ -1,39 +1,28 @@
 import {
   Add01Icon,
-  ArrowDown02Icon,
-  ArrowUp02Icon,
   Copy01Icon,
   Delete02Icon,
+  DragDropVerticalIcon,
   FolderLibraryIcon,
   Image01Icon,
   NewsIcon,
-  Search01Icon,
-  SparklesIcon,
 } from "@hugeicons/core-free-icons";
-import {
-  SegmentedControl,
-  SegmentedControlIndicator,
-  SegmentedControlItem,
-} from "@ui-sdk/react/segmented-control";
 import * as React from "react";
-import { Badge } from "@/components/ui/badge";
+import { MenuItem, MOD_KEY, Popover } from "@/components/HeaderMenus";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
-import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { studioApi } from "@/lib/api";
-import type { Slideshow } from "@/lib/types";
+import type { Slide, Slideshow } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 interface LeftSidebarProps {
-  slideshows: Slideshow[];
   activeSlideshow: Slideshow | null;
   slideIndex: number;
   renderBust: number;
-  onSelectSlideshow: (id: string) => void;
   onSelectSlide: (idx: number) => void;
-  onDeleteSlideshow: (id: string) => void;
-  onAddPhotoSlide: () => void;
+  /** Adds a photo slide at `atIndex` (defaults to the end of the deck). */
+  onAddPhotoSlide: (atIndex?: number) => void;
   onMoveSlide: (fromIdx: number, toIdx: number) => void;
   onDuplicateSlide: (idx: number) => void;
   onDeleteSlide: (idx: number) => void;
@@ -42,14 +31,45 @@ interface LeftSidebarProps {
   onOpenEditorialCard: () => void;
 }
 
+/** Human name for what a slide is, e.g. "iOS Folder" instead of "graphic". */
+export function slideFormatLabel(slide: Slide): string {
+  if (slide.kind === "graphic") {
+    const path = slide.imagePath ?? "";
+    if (path.includes("ios-folder")) return "iOS Folder";
+    if (path.includes("editorial-card")) return "Editorial card";
+    return "Graphic";
+  }
+  if (slide.kind === "text-card") return "Text card";
+  if (slide.kind === "collage") return "Collage";
+  return "Photo";
+}
+
+/** Thin "+" target between two slides that inserts a photo slide there. */
+function InsertGap({ onInsert }: { onInsert: () => void }) {
+  return (
+    <div className="group/gap relative h-2 shrink-0">
+      <button
+        type="button"
+        onClick={onInsert}
+        aria-label="Insert photo slide here"
+        title="Insert photo slide here"
+        className="absolute inset-x-2 top-1/2 flex h-5 -translate-y-1/2 cursor-pointer items-center opacity-0 transition-opacity duration-150 focus-visible:opacity-100 group-hover/gap:opacity-100"
+      >
+        <span className="h-px flex-1 bg-sky-400/70" />
+        <span className="flex size-5 items-center justify-center rounded-full bg-sky-500 text-white shadow-sm">
+          <Icon icon={Add01Icon} className="size-3" />
+        </span>
+        <span className="h-px flex-1 bg-sky-400/70" />
+      </button>
+    </div>
+  );
+}
+
 export const LeftSidebar = React.memo(function LeftSidebar({
-  slideshows,
   activeSlideshow,
   slideIndex,
   renderBust,
-  onSelectSlideshow,
   onSelectSlide,
-  onDeleteSlideshow,
   onAddPhotoSlide,
   onMoveSlide,
   onDuplicateSlide,
@@ -58,289 +78,247 @@ export const LeftSidebar = React.memo(function LeftSidebar({
   onOpenIosFolder,
   onOpenEditorialCard,
 }: LeftSidebarProps) {
-  const [pane, setPane] = React.useState<"slides" | "decks">("slides");
-  const [search, setSearch] = React.useState("");
+  const [addOpen, setAddOpen] = React.useState(false);
+  const closeAdd = React.useCallback(() => setAddOpen(false), []);
+  const [dragFrom, setDragFrom] = React.useState<number | null>(null);
+  // Index the dragged slide would land before (0..length)
+  const [dropBefore, setDropBefore] = React.useState<number | null>(null);
 
-  const filteredDecks = React.useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return slideshows;
-    return slideshows.filter(
-      (s) =>
-        s.title.toLowerCase().includes(q) ||
-        s.caption.toLowerCase().includes(q) ||
-        s.id.toLowerCase().includes(q),
-    );
-  }, [slideshows, search]);
+  const endDrag = () => {
+    setDragFrom(null);
+    setDropBefore(null);
+  };
+
+  const commitDrop = () => {
+    if (dragFrom === null || dropBefore === null) return endDrag();
+    // Removing the dragged slide shifts later indices down by one
+    const to = dropBefore > dragFrom ? dropBefore - 1 : dropBefore;
+    if (to !== dragFrom) onMoveSlide(dragFrom, to);
+    endDrag();
+  };
 
   return (
     <aside className="surface-panel flex h-full w-[296px] shrink-0 flex-col border-r border-border">
-      {/* @ui-sdk/react SegmentedControl */}
-      <div className="flex items-center justify-between gap-2 p-3.5">
-        <SegmentedControl
-          value={pane}
-          onValueChange={(v) => {
-            if (v === "slides" || v === "decks") setPane(v);
-          }}
-          className="uisdk-segmented flex-1"
-        >
-          <SegmentedControlIndicator className="uisdk-segmented-indicator" />
-          <SegmentedControlItem value="slides" className="uisdk-segmented-item flex-1">
-            Slides
-            {activeSlideshow && (
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {activeSlideshow.slides.length}
-              </span>
-            )}
-          </SegmentedControlItem>
-          <SegmentedControlItem value="decks" className="uisdk-segmented-item flex-1">
-            Decks
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {slideshows.length}
-            </span>
-          </SegmentedControlItem>
-        </SegmentedControl>
+      <div className="flex h-12 shrink-0 items-center justify-between px-4">
+        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          Slides
+        </span>
+        {activeSlideshow && (
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {activeSlideshow.slides.length}
+          </span>
+        )}
       </div>
 
       <Separator />
 
-      {pane === "decks" ? (
-        <div className="flex flex-1 flex-col gap-3 overflow-hidden p-3.5">
-          <div className="relative">
-            <Icon
-              icon={Search01Icon}
-              className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"
-            />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter decks..."
-              className="pl-9"
-            />
-          </div>
-
-          <div className="flex flex-1 flex-col gap-2 overflow-y-auto pr-0.5">
-            {filteredDecks.map((deck) => {
-              const isActive = deck.id === activeSlideshow?.id;
-              const firstSlide = deck.slides[0];
-              const coverSrc = firstSlide?.imageAssetId
-                ? studioApi.assetFileUrl(firstSlide.imageAssetId)
-                : firstSlide?.imagePath
-                  ? studioApi.localFileUrl(firstSlide.imagePath)
-                  : deck.renderedFiles[0]
-                    ? studioApi.localFileUrl(deck.renderedFiles[0], renderBust)
+      <div className="flex flex-1 flex-col gap-3 overflow-hidden p-3">
+        {activeSlideshow ? (
+          <>
+            <div className="flex flex-1 flex-col overflow-y-auto pr-0.5">
+              {activeSlideshow.slides.map((slide, idx) => {
+                const isActive = idx === slideIndex;
+                const liveImg = slide.imageAssetId
+                  ? studioApi.assetFileUrl(slide.imageAssetId)
+                  : slide.imagePath
+                    ? studioApi.localFileUrl(slide.imagePath)
                     : null;
-              return (
-                <div
-                  key={deck.id}
-                  onClick={() => {
-                    onSelectSlideshow(deck.id);
-                    setPane("slides");
-                  }}
-                  className={cn(
-                    "tactile-press group relative flex cursor-pointer items-center gap-3 rounded-xl p-2.5",
-                    isActive
-                      ? "surface-card text-foreground"
-                      : "hover:bg-[var(--tint-subtle)] text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <div className="size-13 shrink-0 overflow-hidden rounded-lg bg-muted shadow-[0_0_0_1px_var(--border)]">
-                    {coverSrc ? (
-                      <img
-                        src={coverSrc}
-                        alt={deck.title}
-                        loading="lazy"
-                        decoding="async"
-                        className="size-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex size-full items-center justify-center text-muted-foreground">
-                        <Icon icon={SparklesIcon} className="size-5" />
-                      </div>
+                const renderedThumb = activeSlideshow.renderedFiles[idx];
+                const thumbSrc =
+                  liveImg ??
+                  (renderedThumb ? studioApi.localFileUrl(renderedThumb, renderBust) : null);
+                const format = slideFormatLabel(slide);
+                const headline = slide.texts[0]?.text.trim() || format;
+                const extraTexts = slide.texts.length > 1 ? ` · ${slide.texts.length} texts` : "";
+                const showDropLine =
+                  dragFrom !== null &&
+                  dropBefore === idx &&
+                  dropBefore !== dragFrom &&
+                  dropBefore !== dragFrom + 1;
+
+                return (
+                  <React.Fragment key={slide.id}>
+                    {idx > 0 && dragFrom === null && (
+                      <InsertGap onInsert={() => onAddPhotoSlide(idx)} />
                     )}
-                  </div>
-                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                    <span className="truncate text-sm font-medium text-foreground">
-                      {deck.title || "Untitled deck"}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <Badge variant="secondary" className="px-2 py-0.5 text-[11px]">
-                        {deck.slides.length}s
-                      </Badge>
-                      {deck.videoPath && (
-                        <Badge variant="success" className="px-2 py-0.5 text-[11px]">
-                          MP4
-                        </Badge>
-                      )}
-                    </div>
-                  </div>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label="Delete deck"
-                    className="size-7 opacity-0 transition-opacity hover:text-red-400 group-hover:opacity-100"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeleteSlideshow(deck.id);
-                    }}
-                  >
-                    <Icon icon={Delete02Icon} />
-                  </Button>
-                </div>
-              );
-            })}
-          </div>
-
-          <Button onClick={onOpenNewDeck} className="w-full">
-            <Icon icon={Add01Icon} />
-            New Deck
-          </Button>
-        </div>
-      ) : (
-        <div className="flex flex-1 flex-col gap-3 overflow-hidden p-3.5">
-          {activeSlideshow ? (
-            <>
-              <div className="flex flex-1 flex-col gap-2 overflow-y-auto pr-0.5">
-                {activeSlideshow.slides.map((slide, idx) => {
-                  const isActive = idx === slideIndex;
-                  const liveImg = slide.imageAssetId
-                    ? studioApi.assetFileUrl(slide.imageAssetId)
-                    : slide.imagePath
-                      ? studioApi.localFileUrl(slide.imagePath)
-                      : null;
-                  const renderedThumb = activeSlideshow.renderedFiles[idx];
-                  const thumbSrc =
-                    liveImg ??
-                    (renderedThumb ? studioApi.localFileUrl(renderedThumb, renderBust) : null);
-                  const headline = slide.texts[0]?.text || `${slide.kind} slide`;
-
-                  return (
+                    {showDropLine && <div className="mx-2 my-0.5 h-0.5 rounded-full bg-sky-500" />}
                     <div
-                      key={slide.id}
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.effectAllowed = "move";
+                        setDragFrom(idx);
+                      }}
+                      onDragOver={(e) => {
+                        if (dragFrom === null) return;
+                        e.preventDefault();
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const after = e.clientY > rect.top + rect.height / 2;
+                        setDropBefore(after ? idx + 1 : idx);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        commitDrop();
+                      }}
+                      onDragEnd={endDrag}
                       onClick={() => onSelectSlide(idx)}
                       className={cn(
-                        "tactile-press group flex cursor-pointer items-center gap-3 rounded-xl p-2.5",
+                        "tactile-press group relative flex cursor-pointer items-center gap-3 rounded-xl p-2",
                         isActive
-                          ? "surface-card ring-1 ring-ring"
+                          ? "surface-card ring-[1.5px] ring-sky-400/80"
                           : "hover:bg-[var(--tint-subtle)]",
+                        dragFrom === idx && "opacity-40",
                       )}
                     >
-                      <div className="relative h-[68px] w-[42px] shrink-0 overflow-hidden rounded-lg bg-muted shadow-[0_0_0_1px_var(--border)]">
+                      <div className="relative h-[86px] w-[48px] shrink-0 overflow-hidden rounded-lg bg-muted shadow-[0_0_0_1px_var(--border)]">
                         {thumbSrc ? (
                           <img
                             src={thumbSrc}
-                            alt={`Slide ${idx + 1}`}
+                            alt=""
                             loading="lazy"
                             decoding="async"
+                            draggable={false}
                             className="size-full object-cover"
                           />
                         ) : (
                           <div
                             className="size-full"
-                            style={{ backgroundColor: slide.backgroundColor }}
+                            style={{
+                              background: slide.backgroundGradient ?? slide.backgroundColor,
+                            }}
                           />
                         )}
-                        <span className="absolute left-1 top-1 rounded bg-black/80 px-1.5 py-0.5 text-[11px] font-mono font-semibold text-white tabular-nums leading-none">
+                        <span className="absolute left-1 top-1 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-white tabular-nums">
                           {idx + 1}
                         </span>
                       </div>
 
                       <div className="flex min-w-0 flex-1 flex-col gap-1">
-                        <span className="truncate text-sm font-medium text-foreground">
+                        <span className="line-clamp-2 text-[13px] font-medium leading-snug text-foreground">
                           {headline}
                         </span>
                         <span className="text-xs text-muted-foreground">
-                          {slide.texts.length} text · {slide.kind}
+                          {format}
+                          {extraTexts}
                         </span>
                       </div>
 
-                      <div className="flex flex-col gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-                        <div className="flex items-center gap-0.5">
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            className="size-6"
-                            disabled={idx === 0}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onMoveSlide(idx, idx - 1);
-                            }}
-                          >
-                            <Icon icon={ArrowUp02Icon} className="size-3.5" />
-                          </Button>
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            className="size-6"
-                            disabled={idx === activeSlideshow.slides.length - 1}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onMoveSlide(idx, idx + 1);
-                            }}
-                          >
-                            <Icon icon={ArrowDown02Icon} className="size-3.5" />
-                          </Button>
-                        </div>
-                        <div className="flex items-center gap-0.5">
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            className="size-6"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onDuplicateSlide(idx);
-                            }}
-                          >
-                            <Icon icon={Copy01Icon} className="size-3.5" />
-                          </Button>
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            className="size-6 hover:text-red-400"
-                            disabled={activeSlideshow.slides.length <= 1}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onDeleteSlide(idx);
-                            }}
-                          >
-                            <Icon icon={Delete02Icon} className="size-3.5" />
-                          </Button>
-                        </div>
+                      <div className="flex flex-col items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                        <span
+                          className="flex size-6 cursor-grab items-center justify-center text-muted-foreground active:cursor-grabbing"
+                          title="Drag to reorder"
+                        >
+                          <Icon icon={DragDropVerticalIcon} className="size-3.5" />
+                        </span>
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          className="size-6"
+                          aria-label="Duplicate slide"
+                          title={`Duplicate (${MOD_KEY}D)`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDuplicateSlide(idx);
+                          }}
+                        >
+                          <Icon icon={Copy01Icon} className="size-3.5" />
+                        </Button>
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          className="size-6 hover:text-red-500"
+                          aria-label="Delete slide"
+                          title="Delete slide"
+                          disabled={activeSlideshow.slides.length <= 1}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteSlide(idx);
+                          }}
+                        >
+                          <Icon icon={Delete02Icon} className="size-3.5" />
+                        </Button>
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-
-              <Separator />
-
-              <div className="flex flex-col gap-2">
-                <Button variant="secondary" size="sm" className="w-full justify-start" onClick={onAddPhotoSlide}>
-                  <Icon icon={Image01Icon} />
-                  Add Photo Slide
-                </Button>
-                <div className="grid grid-cols-2 gap-2">
-                  <Button variant="outline" size="sm" onClick={onOpenIosFolder}>
-                    <Icon icon={FolderLibraryIcon} />
-                    iOS Folder
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={onOpenEditorialCard}>
-                    <Icon icon={NewsIcon} />
-                    Editorial
-                  </Button>
+                  </React.Fragment>
+                );
+              })}
+              {/* Drop target after the last slide */}
+              {dragFrom !== null && (
+                <div
+                  className="min-h-10 flex-1"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDropBefore(activeSlideshow.slides.length);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    commitDrop();
+                  }}
+                >
+                  {dropBefore === activeSlideshow.slides.length &&
+                    dragFrom !== activeSlideshow.slides.length - 1 && (
+                      <div className="mx-2 my-0.5 h-0.5 rounded-full bg-sky-500" />
+                    )}
                 </div>
-              </div>
-            </>
-          ) : (
-            <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-              <p className="text-sm text-muted-foreground">No deck selected</p>
-              <Button size="sm" onClick={onOpenNewDeck}>
-                <Icon icon={Add01Icon} />
-                Create First Deck
-              </Button>
+              )}
             </div>
-          )}
-        </div>
-      )}
+
+            <Popover
+              open={addOpen}
+              onClose={closeAdd}
+              side="top"
+              className="w-full"
+              trigger={
+                <Button
+                  variant="secondary"
+                  className="w-full"
+                  onClick={() => setAddOpen((o) => !o)}
+                  aria-haspopup="menu"
+                  aria-expanded={addOpen}
+                >
+                  <Icon icon={Add01Icon} />
+                  Add slide
+                </Button>
+              }
+            >
+              <MenuItem
+                icon={Image01Icon}
+                label="Photo slide"
+                hint="Your photo with a TikTok text overlay"
+                onSelect={() => {
+                  closeAdd();
+                  onAddPhotoSlide();
+                }}
+              />
+              <MenuItem
+                icon={FolderLibraryIcon}
+                label="iOS Folder"
+                hint="Home screen folder with your app marked fav"
+                onSelect={() => {
+                  closeAdd();
+                  onOpenIosFolder();
+                }}
+              />
+              <MenuItem
+                icon={NewsIcon}
+                label="Editorial card"
+                hint="Magazine card with your screenshot"
+                onSelect={() => {
+                  closeAdd();
+                  onOpenEditorialCard();
+                }}
+              />
+            </Popover>
+          </>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+            <p className="text-sm text-muted-foreground">No deck open yet</p>
+            <Button size="sm" onClick={onOpenNewDeck}>
+              <Icon icon={Add01Icon} />
+              Create a deck
+            </Button>
+          </div>
+        )}
+      </div>
     </aside>
   );
 });

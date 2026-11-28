@@ -37,7 +37,7 @@ export const SelectContent = React.forwardRef<
       ref={ref}
       position={position}
       className={cn(
-        "surface-card emil-popover relative z-50 max-h-72 min-w-[8rem] overflow-hidden rounded-xl p-1.5 text-foreground",
+        "surface-popover emil-popover relative z-50 max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl p-1.5 text-foreground",
         position === "popper" && "translate-y-1",
         className,
       )}

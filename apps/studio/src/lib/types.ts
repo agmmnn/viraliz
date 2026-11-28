@@ -135,9 +135,9 @@ export interface LintReport {
   issues: LintIssue[];
   metrics: {
     slideCount: number;
-    totalWords: number;
-    avgWordsPerSlide: number;
-    estimatedTotalReadSec: number;
+    perSlideWords: number[];
+    perSlideReadSec: number[];
+    estimatedDeckReadSec: number;
     hashtagCount: number;
     captionWordsWithoutHashtags: number;
   };
@@ -178,6 +178,9 @@ export interface ViralHookFormula {
 export interface FontSpec {
   name: string;
   role: string;
+  cssFamily?: string;
+  googleFamily?: string;
+  localFontFaces?: Array<{ family: string; file: string; weight: string; style?: "normal" | "italic" }>;
 }
 
 export interface Blueprint {

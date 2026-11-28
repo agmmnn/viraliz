@@ -1,0 +1,480 @@
+import {
+  Add01Icon,
+  ArrowDown01Icon,
+  ComputerIcon,
+  Delete02Icon,
+  Film01Icon,
+  Image02Icon,
+  Moon02Icon,
+  PackageIcon,
+  Search01Icon,
+  SparklesIcon,
+  Sun02Icon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons";
+import * as React from "react";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
+import { Input } from "@/components/ui/input";
+import { studioApi } from "@/lib/api";
+import type { Slideshow } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+export type ThemePreference = "system" | "light" | "dark";
+
+const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+export const MOD_KEY = IS_MAC ? "⌘" : "Ctrl+";
+
+/** Minimal anchored popover: closes on outside click and Escape. */
+export function Popover({
+  open,
+  onClose,
+  trigger,
+  align = "start",
+  side = "bottom",
+  className,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  trigger: React.ReactNode;
+  align?: "start" | "end";
+  side?: "top" | "bottom";
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const rootRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open, onClose]);
+
+  return (
+    <div ref={rootRef} className="electron-no-drag relative">
+      {trigger}
+      {open && (
+        <div
+          role="menu"
+          className={cn(
+            "surface-popover absolute z-50 flex flex-col rounded-xl p-1.5",
+            side === "top" ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]",
+            align === "end" ? "right-0" : "left-0",
+            className,
+          )}
+        >
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function MenuItem({
+  icon,
+  label,
+  hint,
+  shortcut,
+  onSelect,
+}: {
+  icon: Parameters<typeof Icon>[0]["icon"];
+  label: string;
+  hint?: string;
+  shortcut?: string;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={onSelect}
+      className="flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--tint-hover)]"
+    >
+      <Icon icon={icon} className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="text-[13px] font-medium">{label}</span>
+        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+      </span>
+      {shortcut && (
+        <kbd className="mt-0.5 font-mono text-[11px] text-muted-foreground">{shortcut}</kbd>
+      )}
+    </button>
+  );
+}
+
+function deckCover(deck: Slideshow, renderBust: number): string | null {
+  const first = deck.slides[0];
+  if (first?.imageAssetId) return studioApi.assetFileUrl(first.imageAssetId);
+  if (first?.imagePath) return studioApi.localFileUrl(first.imagePath);
+  if (deck.renderedFiles[0]) return studioApi.localFileUrl(deck.renderedFiles[0], renderBust);
+  return null;
+}
+
+/** Header deck title: shows which deck is open, switches decks, renames and deletes them. */
+export function DeckSwitcher({
+  slideshows,
+  activeSlideshow,
+  renderBust,
+  onSelect,
+  onRename,
+  onDelete,
+  onNew,
+}: {
+  slideshows: Slideshow[];
+  activeSlideshow: Slideshow | null;
+  renderBust: number;
+  onSelect: (id: string) => void;
+  onRename: (title: string) => void;
+  onDelete: (id: string) => void;
+  onNew: () => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const [search, setSearch] = React.useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null);
+  const [draftTitle, setDraftTitle] = React.useState(activeSlideshow?.title ?? "");
+
+  React.useEffect(() => {
+    if (open) {
+      setDraftTitle(activeSlideshow?.title ?? "");
+      setSearch("");
+      setConfirmDeleteId(null);
+    }
+  }, [open, activeSlideshow?.id]);
+
+  const close = React.useCallback(() => setOpen(false), []);
+
+  const commitTitle = () => {
+    const next = draftTitle.trim();
+    if (activeSlideshow && next && next !== activeSlideshow.title) onRename(next);
+  };
+
+  const filtered = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return slideshows;
+    return slideshows.filter(
+      (s) => s.title.toLowerCase().includes(q) || s.caption.toLowerCase().includes(q),
+    );
+  }, [slideshows, search]);
+
+  return (
+    <div className="flex items-center gap-1">
+      <Popover
+        open={open}
+        onClose={() => {
+          commitTitle();
+          close();
+        }}
+        className="w-[340px]"
+        trigger={
+          <button
+            type="button"
+            onClick={() => {
+              if (open) commitTitle();
+              setOpen((o) => !o);
+            }}
+            title="Switch, rename or delete decks"
+            className="flex h-8 max-w-[260px] cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium hover:bg-[var(--tint-hover)]"
+          >
+            <span className="truncate">{activeSlideshow?.title || "No deck open"}</span>
+            <Icon icon={ArrowDown01Icon} className="size-3.5 shrink-0 text-muted-foreground" />
+          </button>
+        }
+      >
+        {activeSlideshow && (
+          <form
+            className="flex flex-col gap-1.5 p-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              commitTitle();
+              close();
+            }}
+          >
+            <label
+              htmlFor="deck-title-input"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              Deck name
+            </label>
+            <Input
+              id="deck-title-input"
+              value={draftTitle}
+              onChange={(e) => setDraftTitle(e.target.value)}
+              onBlur={commitTitle}
+              autoFocus
+            />
+          </form>
+        )}
+
+        <div className="relative mx-1.5 mt-1.5">
+          <Icon
+            icon={Search01Icon}
+            className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground"
+          />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={`Search ${slideshows.length} decks`}
+            className="pl-9"
+          />
+        </div>
+
+        <div className="mt-1.5 flex max-h-[360px] flex-col gap-0.5 overflow-y-auto">
+          {filtered.map((deck) => {
+            const isActive = deck.id === activeSlideshow?.id;
+            const cover = deckCover(deck, renderBust);
+            const confirming = confirmDeleteId === deck.id;
+            return (
+              <div
+                key={deck.id}
+                className={cn(
+                  "group flex items-center gap-2.5 rounded-lg p-1.5",
+                  isActive ? "bg-[var(--tint-active)]" : "hover:bg-[var(--tint-hover)]",
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    commitTitle();
+                    onSelect(deck.id);
+                    close();
+                  }}
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
+                >
+                  <div className="h-11 w-[26px] shrink-0 overflow-hidden rounded-md bg-muted shadow-[0_0_0_1px_var(--border)]">
+                    {cover ? (
+                      <img
+                        src={cover}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        className="size-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex size-full items-center justify-center text-muted-foreground">
+                        <Icon icon={SparklesIcon} className="size-3.5" />
+                      </div>
+                    )}
+                  </div>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-[13px] font-medium">
+                      {deck.title || "Untitled deck"}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {deck.slides.length} slides{deck.videoPath ? " · MP4" : ""}
+                    </span>
+                  </span>
+                  {isActive && <Icon icon={Tick02Icon} className="size-4 shrink-0" />}
+                </button>
+                {confirming ? (
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => {
+                      setConfirmDeleteId(null);
+                      onDelete(deck.id);
+                    }}
+                  >
+                    Delete?
+                  </Button>
+                ) : (
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={`Delete ${deck.title || "deck"}`}
+                    className="size-7 opacity-0 transition-opacity hover:text-red-500 focus-visible:opacity-100 group-hover:opacity-100"
+                    onClick={() => setConfirmDeleteId(deck.id)}
+                  >
+                    <Icon icon={Delete02Icon} className="size-3.5" />
+                  </Button>
+                )}
+              </div>
+            );
+          })}
+          {filtered.length === 0 && (
+            <p className="px-2.5 py-4 text-center text-xs text-muted-foreground">
+              No decks match "{search}"
+            </p>
+          )}
+        </div>
+
+        <div className="mt-1.5 border-t border-border pt-1.5">
+          <MenuItem
+            icon={Add01Icon}
+            label="New deck"
+            shortcut={`${MOD_KEY}N`}
+            onSelect={() => {
+              commitTitle();
+              close();
+              onNew();
+            }}
+          />
+        </div>
+      </Popover>
+
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        className="size-7"
+        aria-label="New deck"
+        title={`New deck (${MOD_KEY}N)`}
+        onClick={onNew}
+      >
+        <Icon icon={Add01Icon} className="size-4" />
+      </Button>
+    </div>
+  );
+}
+
+/** One primary Export button that covers every output format. */
+export function ExportMenu({
+  onExportVideo,
+  onExportImages,
+  onExportPublishPack,
+}: {
+  onExportVideo: () => void;
+  onExportImages: () => void;
+  onExportPublishPack: () => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const close = React.useCallback(() => setOpen(false), []);
+  const pick = (fn: () => void) => () => {
+    close();
+    fn();
+  };
+
+  return (
+    <Popover
+      open={open}
+      onClose={close}
+      align="end"
+      className="w-[290px]"
+      trigger={
+        <Button size="sm" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
+          Export
+          <Icon icon={ArrowDown01Icon} className="size-3.5" />
+        </Button>
+      }
+    >
+      <MenuItem
+        icon={Film01Icon}
+        label="MP4 video"
+        hint="Beat-synced, with sound"
+        shortcut={`${MOD_KEY}E`}
+        onSelect={pick(onExportVideo)}
+      />
+      <MenuItem
+        icon={Image02Icon}
+        label="Images"
+        hint="1080×1920 JPEGs for Photo Mode"
+        onSelect={pick(onExportImages)}
+      />
+      <MenuItem
+        icon={PackageIcon}
+        label="Publish pack"
+        hint="Images, caption and Android handoff script"
+        onSelect={pick(onExportPublishPack)}
+      />
+    </Popover>
+  );
+}
+
+const SHORTCUTS: Array<[string, string]> = [
+  [`${MOD_KEY}Z`, "Undo"],
+  [IS_MAC ? "⇧⌘Z" : "Ctrl+Y", "Redo"],
+  [`${MOD_KEY}D`, "Duplicate slide"],
+  ["⌫", "Delete selected text"],
+  ["← →", "Previous / next slide"],
+  ["Space", "Play / pause phone preview"],
+  [`${MOD_KEY}E`, "Export MP4"],
+  [`${MOD_KEY}N`, "New deck"],
+];
+
+/** App menu behind the logo: theme and keyboard shortcuts. */
+export function AppMenu({
+  themePreference,
+  onChangeTheme,
+}: {
+  themePreference: ThemePreference;
+  onChangeTheme: (t: ThemePreference) => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const close = React.useCallback(() => setOpen(false), []);
+  const themes: Array<{ id: ThemePreference; label: string; icon: typeof Sun02Icon }> = [
+    { id: "system", label: "System", icon: ComputerIcon },
+    { id: "light", label: "Light", icon: Sun02Icon },
+    { id: "dark", label: "Dark", icon: Moon02Icon },
+  ];
+
+  return (
+    <Popover
+      open={open}
+      onClose={close}
+      className="w-[280px]"
+      trigger={
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          title="Viraliz menu"
+          className="flex cursor-pointer items-center gap-2.5 rounded-lg pr-1.5 hover:opacity-85"
+        >
+          <img
+            src="/logo-mark.png"
+            alt=""
+            className="size-8 rounded-[9px] object-contain shadow-[0_2px_10px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.08)]"
+          />
+          <span className="text-[15px] font-semibold tracking-tight">Viraliz</span>
+        </button>
+      }
+    >
+      <div className="flex flex-col gap-2 p-1.5">
+        <span className="text-xs font-medium text-muted-foreground">Appearance</span>
+        <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--tint-subtle)] p-1">
+          {themes.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => onChangeTheme(t.id)}
+              aria-pressed={themePreference === t.id}
+              className={cn(
+                "flex cursor-pointer items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium",
+                themePreference === t.id
+                  ? "surface-card text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Icon icon={t.icon} className="size-3.5" />
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-1 flex flex-col gap-1.5 border-t border-border p-1.5 pt-2.5">
+        <span className="text-xs font-medium text-muted-foreground">Keyboard shortcuts</span>
+        {SHORTCUTS.map(([keys, label]) => (
+          <div key={label} className="flex items-center justify-between text-[13px]">
+            <span>{label}</span>
+            <kbd className="rounded bg-[var(--tint-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+              {keys}
+            </kbd>
+          </div>
+        ))}
+      </div>
+    </Popover>
+  );
+}

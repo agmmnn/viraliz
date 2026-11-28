@@ -148,7 +148,7 @@ function buildAppMenu() {
         },
         {
           label: "Export MP4 Video...",
-          accelerator: "CmdOrCtrl+Shift+E",
+          accelerator: "CmdOrCtrl+E",
           click: () => sendMenuAction("export-video"),
         },
         { type: "separator" },
@@ -164,8 +164,9 @@ function buildAppMenu() {
     {
       label: "Edit",
       submenu: [
-        { role: "undo" },
-        { role: "redo" },
+        // Routed to the renderer: text fields use native undo, the canvas uses deck history
+        { label: "Undo", accelerator: "CmdOrCtrl+Z", click: () => sendMenuAction("undo") },
+        { label: "Redo", accelerator: "Shift+CmdOrCtrl+Z", click: () => sendMenuAction("redo") },
         { type: "separator" },
         { role: "cut" },
         { role: "copy" },

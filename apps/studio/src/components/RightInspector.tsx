@@ -58,6 +58,10 @@ interface RightInspectorProps {
   lint: LintReport | null;
   voiceProfile: VoiceProfile;
   jobs: BackgroundJob[];
+  tab: "text" | "media" | "deck";
+  onTabChange: (tab: "text" | "media" | "deck") => void;
+  autoLayoutBusy: boolean;
+  onAutoLayout: () => void;
   onChangeVoiceProfile: (v: VoiceProfile) => void;
   onSelectBlock: (id: string | null) => void;
   onUpdateSlide: (patch: Partial<Slide>) => void;
@@ -82,6 +86,104 @@ const TEXT_STYLES: Array<{ id: TextStyle; label: string }> = [
 
 const COLOR_SWATCHES = ["#ffffff", "#fef08a", "#09090b", "#f9ecfa", "#a7f3d0", "#fca5a5"];
 
+const FALLBACK_FONTS: FontSpec[] = [
+  { name: "TikTok Display", role: "display" },
+  { name: "TikTok Sans", role: "sans" },
+  { name: "TikTok Text", role: "sans" },
+  { name: "Instrument Serif", role: "serif" },
+  { name: "Inter", role: "sans" },
+];
+
+// Fonts loaded by lib/fonts.ts; the font name alone is a valid family for them
+const fontCss = (name: string) => `'${name}', 'TikTok Sans', system-ui, sans-serif`;
+
+/** Rough CSS look-alikes of each TikTok text style for the style picker. */
+const STYLE_PREVIEW: Record<TextStyle, { className: string; style: React.CSSProperties }> = {
+  outline: {
+    className: "text-lg font-bold text-white",
+    style: { WebkitTextStroke: "3px #000", paintOrder: "stroke fill" },
+  },
+  "tiktok-warm": {
+    className: "text-lg font-bold",
+    style: { color: "#fef08a", WebkitTextStroke: "3px #111", paintOrder: "stroke fill" },
+  },
+  pill: {
+    className: "rounded-md bg-white px-1.5 text-base font-bold text-black",
+    style: {},
+  },
+  "glass-pill": {
+    className: "rounded-md px-1.5 text-base font-bold text-white",
+    style: { background: "rgba(255,255,255,0.24)", backdropFilter: "blur(6px)" },
+  },
+  shadow: {
+    className: "text-lg font-bold text-white",
+    style: { textShadow: "0 2px 6px rgba(0,0,0,0.85)" },
+  },
+  plain: { className: "text-lg font-semibold text-white", style: {} },
+};
+
+/** Vertical presets that keep text clear of TikTok's top bar and bottom caption area. */
+const POSITION_PRESETS = [
+  { id: "top", label: "Top", y: 24, hint: "Top, below TikTok's tab bar" },
+  { id: "middle", label: "Mid", y: 45, hint: "Middle of the slide" },
+  { id: "bottom", label: "Low", y: 64, hint: "Lower third, above the caption" },
+] as const;
+
+/** Slider with a value you can also click and type into. */
+function SliderField({
+  label,
+  value,
+  min,
+  max,
+  step,
+  format,
+  parse,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  format: (v: number) => string;
+  parse: (raw: string) => number;
+  onChange: (v: number) => void;
+}) {
+  const [draft, setDraft] = React.useState<string | null>(null);
+  const commit = () => {
+    if (draft === null) return;
+    const n = parse(draft.replace(/[^0-9.]/g, ""));
+    if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, n)));
+    setDraft(null);
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between text-[13px]">
+        <span className="text-muted-foreground">{label}</span>
+        <input
+          aria-label={label}
+          value={draft ?? format(value)}
+          onFocus={(e) => {
+            setDraft(format(value));
+            requestAnimationFrame(() => e.target.select());
+          }}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Escape") {
+              setDraft(null);
+              (e.target as HTMLInputElement).blur();
+            }
+          }}
+          className="w-16 rounded-md bg-transparent px-1.5 py-0.5 text-right font-mono text-foreground tabular-nums hover:bg-[var(--tint-subtle)] focus:bg-[var(--tint-subtle)] focus:outline-none focus:ring-1 focus:ring-ring"
+        />
+      </div>
+      <Slider min={min} max={max} step={step} value={[value]} onValueChange={([v]) => onChange(v)} />
+    </div>
+  );
+}
+
 export const RightInspector = React.memo(function RightInspector({
   slideshow,
   slideIndex,
@@ -92,6 +194,10 @@ export const RightInspector = React.memo(function RightInspector({
   lint,
   voiceProfile,
   jobs,
+  tab,
+  onTabChange,
+  autoLayoutBusy,
+  onAutoLayout,
   onChangeVoiceProfile,
   onSelectBlock,
   onUpdateSlide,
@@ -105,10 +211,10 @@ export const RightInspector = React.memo(function RightInspector({
   onOpenEditorialCard,
 }: RightInspectorProps) {
   const slide = slideshow.slides[slideIndex];
+  const fontOptions = fonts.length > 0 ? fonts : FALLBACK_FONTS;
   const activeBlock =
     slide?.texts.find((t) => t.id === selectedBlockId) ?? slide?.texts[0] ?? null;
 
-  const [tab, setTab] = React.useState<"text" | "media" | "deck">("text");
   const [pinQuery, setPinQuery] = React.useState("");
   const [pinResults, setPinResults] = React.useState<StockCandidate[]>([]);
   const [searchingPins, setSearchingPins] = React.useState(false);
@@ -149,7 +255,7 @@ export const RightInspector = React.memo(function RightInspector({
       <Tabs
         value={tab}
         onValueChange={(v) => {
-          if (v === "text" || v === "media" || v === "deck") setTab(v);
+          if (v === "text" || v === "media" || v === "deck") onTabChange(v);
         }}
         className="flex h-full flex-col"
       >
@@ -177,7 +283,7 @@ export const RightInspector = React.memo(function RightInspector({
         <TabsPanel value="text" className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Text Blocks ({slide.texts.length})
+              Text ({slide.texts.length})
             </span>
             <Button size="sm" variant="secondary" onClick={onAddTextBlock}>
               <Icon icon={Add01Icon} />
@@ -186,20 +292,21 @@ export const RightInspector = React.memo(function RightInspector({
           </div>
 
           {slide.texts.length > 1 && (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {slide.texts.map((tb, idx) => (
                 <button
                   key={tb.id}
                   type="button"
                   onClick={() => onSelectBlock(tb.id)}
+                  title={tb.text}
                   className={cn(
-                    "tactile-press rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer",
+                    "tactile-press max-w-full cursor-pointer truncate rounded-lg px-2.5 py-1.5 text-xs font-medium",
                     activeBlock?.id === tb.id
-                      ? "bg-[var(--tint-active)] text-foreground"
+                      ? "bg-[var(--tint-active)] text-foreground ring-1 ring-sky-400/70"
                       : "bg-[var(--tint-subtle)] text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  Block {idx + 1}
+                  {tb.text.trim().slice(0, 22) || `Text ${idx + 1}`}
                 </button>
               ))}
             </div>
@@ -209,17 +316,22 @@ export const RightInspector = React.memo(function RightInspector({
             <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between">
-                  <label className="text-[13px] font-medium text-muted-foreground">Copy</label>
+                  <label htmlFor="block-copy" className="text-[13px] font-medium text-muted-foreground">
+                    Copy
+                  </label>
                   <Button
-                    size="icon-sm"
+                    size="sm"
                     variant="ghost"
-                    className="size-7 hover:text-red-400"
+                    className="h-7 gap-1.5 px-2 text-xs hover:text-red-500"
+                    title="Delete this text (⌫)"
                     onClick={() => onDeleteTextBlock(activeBlock.id)}
                   >
-                    <Icon icon={Delete02Icon} />
+                    <Icon icon={Delete02Icon} className="size-3.5" />
+                    Delete text
                   </Button>
                 </div>
                 <Textarea
+                  id="block-copy"
                   value={activeBlock.text}
                   onChange={(e) => onUpdateBlock(activeBlock.id, { text: e.target.value })}
                   placeholder="Write crisp human TikTok copy..."
@@ -227,55 +339,76 @@ export const RightInspector = React.memo(function RightInspector({
               </div>
 
               <div className="flex flex-col gap-2">
-                <label className="text-[13px] font-medium text-muted-foreground">
-                  TikTok Style
-                </label>
+                <span className="text-[13px] font-medium text-muted-foreground">Style</span>
                 <div className="grid grid-cols-3 gap-2">
-                  {TEXT_STYLES.map((st) => (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() =>
-                        onUpdateBlock(activeBlock.id, {
-                          style: st.id,
-                          ...(st.id === "tiktok-warm" ? { color: "#fef08a" } : {}),
-                        })
-                      }
-                      className={cn(
-                        "tactile-press rounded-lg px-2.5 py-2 text-[13px] font-medium cursor-pointer",
-                        activeBlock.style === st.id
-                          ? "surface-card text-foreground ring-1 ring-ring"
-                          : "bg-[var(--tint-subtle)] text-muted-foreground hover:bg-[var(--tint-hover)] hover:text-foreground",
-                      )}
-                    >
-                      {st.label}
-                    </button>
-                  ))}
+                  {TEXT_STYLES.map((st) => {
+                    const selected = activeBlock.style === st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() =>
+                          onUpdateBlock(activeBlock.id, {
+                            style: st.id,
+                            ...(st.id === "tiktok-warm" ? { color: "#fef08a" } : {}),
+                          })
+                        }
+                        className={cn(
+                          "tactile-press flex cursor-pointer flex-col items-center gap-1 rounded-lg p-1 pb-1.5",
+                          selected
+                            ? "ring-2 ring-sky-400"
+                            : "ring-1 ring-[var(--border)] hover:ring-foreground/25",
+                        )}
+                      >
+                        <span
+                          className="flex h-11 w-full items-center justify-center rounded-md"
+                          style={{
+                            background:
+                              "linear-gradient(135deg, #8b8f98 0%, #4b5563 55%, #1f2430 100%)",
+                          }}
+                        >
+                          <span
+                            className={STYLE_PREVIEW[st.id].className}
+                            style={{
+                              fontFamily: fontCss(activeBlock.fontFamily),
+                              ...STYLE_PREVIEW[st.id].style,
+                            }}
+                          >
+                            Aa
+                          </span>
+                        </span>
+                        <span
+                          className={cn(
+                            "text-xs font-medium",
+                            selected ? "text-foreground" : "text-muted-foreground",
+                          )}
+                        >
+                          {st.label}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
               <div className="flex flex-col gap-2">
-                <label className="text-[13px] font-medium text-muted-foreground">Font</label>
+                <span className="text-[13px] font-medium text-muted-foreground">Font</span>
                 <Select
                   value={activeBlock.fontFamily}
                   onValueChange={(val) => onUpdateBlock(activeBlock.id, { fontFamily: val })}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger style={{ fontFamily: fontCss(activeBlock.fontFamily) }}>
                     <SelectValue placeholder="Choose font" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectGroup>
-                      {(fonts.length > 0
-                        ? fonts
-                        : [
-                            { name: "TikTok Display", role: "display" },
-                            { name: "TikTok Sans", role: "sans" },
-                            { name: "TikTok Text", role: "sans" },
-                            { name: "Instrument Serif", role: "serif" },
-                            { name: "Inter", role: "sans" },
-                          ]
-                      ).map((f) => (
-                        <SelectItem key={f.name} value={f.name}>
+                      {fontOptions.map((f) => (
+                        <SelectItem
+                          key={f.name}
+                          value={f.name}
+                          style={{ fontFamily: f.cssFamily ?? f.name, fontSize: 15 }}
+                        >
                           {f.name}
                         </SelectItem>
                       ))}
@@ -284,23 +417,70 @@ export const RightInspector = React.memo(function RightInspector({
                 </Select>
               </div>
 
+              <div className="flex flex-col gap-2">
+                <span className="text-[13px] font-medium text-muted-foreground">Color</span>
+                <div className="flex items-center gap-2">
+                  {COLOR_SWATCHES.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      aria-label={`Color ${hex}`}
+                      aria-pressed={activeBlock.color.toLowerCase() === hex}
+                      onClick={() => onUpdateBlock(activeBlock.id, { color: hex })}
+                      className={cn(
+                        "tactile-hover-scale tactile-press size-6 shrink-0 cursor-pointer rounded-full",
+                        activeBlock.color.toLowerCase() === hex
+                          ? "ring-2 ring-sky-400 ring-offset-2 ring-offset-background"
+                          : "ring-1 ring-foreground/20",
+                      )}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                  <label
+                    title="Custom color"
+                    className={cn(
+                      "tactile-hover-scale relative size-6 shrink-0 cursor-pointer overflow-hidden rounded-full",
+                      COLOR_SWATCHES.includes(activeBlock.color.toLowerCase())
+                        ? "ring-1 ring-foreground/20"
+                        : "ring-2 ring-sky-400 ring-offset-2 ring-offset-background",
+                    )}
+                    style={{
+                      background: COLOR_SWATCHES.includes(activeBlock.color.toLowerCase())
+                        ? "conic-gradient(#f87171, #fbbf24, #a3e635, #38bdf8, #a78bfa, #f472b6, #f87171)"
+                        : activeBlock.color,
+                    }}
+                  >
+                    <input
+                      type="color"
+                      aria-label="Custom color"
+                      value={/^#[0-9a-f]{6}$/i.test(activeBlock.color) ? activeBlock.color : "#ffffff"}
+                      onChange={(e) => onUpdateBlock(activeBlock.id, { color: e.target.value })}
+                      className="absolute inset-0 size-full cursor-pointer opacity-0"
+                    />
+                  </label>
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-3.5">
                 <div className="flex flex-col gap-2">
-                  <label className="text-[13px] font-medium text-muted-foreground">Alignment</label>
+                  <span className="text-[13px] font-medium text-muted-foreground">Alignment</span>
                   <div className="surface-well grid grid-cols-3 rounded-lg p-1">
                     {(
                       [
-                        { v: "left", icon: TextAlignLeftIcon },
-                        { v: "center", icon: TextAlignCenterIcon },
-                        { v: "right", icon: TextAlignRightIcon },
+                        { v: "left", icon: TextAlignLeftIcon, label: "Align left" },
+                        { v: "center", icon: TextAlignCenterIcon, label: "Align center" },
+                        { v: "right", icon: TextAlignRightIcon, label: "Align right" },
                       ] as const
-                    ).map(({ v, icon }) => (
+                    ).map(({ v, icon, label }) => (
                       <button
                         key={v}
                         type="button"
+                        aria-label={label}
+                        title={label}
+                        aria-pressed={activeBlock.align === v}
                         onClick={() => onUpdateBlock(activeBlock.id, { align: v })}
                         className={cn(
-                          "tactile-press flex h-8 items-center justify-center rounded-md cursor-pointer",
+                          "tactile-press flex h-8 cursor-pointer items-center justify-center rounded-md",
                           activeBlock.align === v
                             ? "bg-[var(--tint-active)] text-foreground"
                             : "text-muted-foreground hover:text-foreground",
@@ -313,87 +493,55 @@ export const RightInspector = React.memo(function RightInspector({
                 </div>
 
                 <div className="flex flex-col gap-2">
-                  <label className="text-[13px] font-medium text-muted-foreground">Color</label>
-                  <div className="flex items-center gap-1.5 pt-2">
-                    {COLOR_SWATCHES.map((hex) => (
-                      <button
-                        key={hex}
-                        type="button"
-                        aria-label={hex}
-                        onClick={() => onUpdateBlock(activeBlock.id, { color: hex })}
-                        className={cn(
-                          "tactile-hover-scale tactile-press size-[22px] shrink-0 rounded-full cursor-pointer",
-                          activeBlock.color.toLowerCase() === hex
-                            ? "ring-2 ring-foreground ring-offset-2 ring-offset-background"
-                            : "ring-1 ring-foreground/20",
-                        )}
-                        style={{ backgroundColor: hex }}
-                      />
-                    ))}
+                  <span className="text-[13px] font-medium text-muted-foreground">Position</span>
+                  <div className="surface-well grid grid-cols-3 rounded-lg p-1">
+                    {POSITION_PRESETS.map((p) => {
+                      const active = Math.abs(activeBlock.y - p.y) < 3 && Math.abs(activeBlock.x - 50) < 3;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          title={p.hint}
+                          aria-pressed={active}
+                          onClick={() => onUpdateBlock(activeBlock.id, { x: 50, y: p.y })}
+                          className={cn(
+                            "tactile-press flex h-8 cursor-pointer items-center justify-center rounded-md text-xs font-medium",
+                            active
+                              ? "bg-[var(--tint-active)] text-foreground"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {p.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between text-[13px]">
-                  <span className="text-muted-foreground">Scale</span>
-                  <span className="font-mono text-foreground tabular-nums">
-                    {activeBlock.fontScale.toFixed(2)}×
-                  </span>
-                </div>
-                <Slider
-                  min={0.5}
-                  max={1.8}
-                  step={0.02}
-                  value={[activeBlock.fontScale]}
-                  onValueChange={([v]) => onUpdateBlock(activeBlock.id, { fontScale: v })}
-                />
-              </div>
-
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between text-[13px]">
-                  <span className="text-muted-foreground">Column Width</span>
-                  <span className="font-mono text-foreground tabular-nums">
-                    {Math.round(activeBlock.width)}%
-                  </span>
-                </div>
-                <Slider
-                  min={35}
-                  max={92}
-                  step={1}
-                  value={[activeBlock.width]}
-                  onValueChange={([v]) => onUpdateBlock(activeBlock.id, { width: v })}
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3.5">
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex justify-between text-[13px]">
-                    <span className="text-muted-foreground">X</span>
-                    <span className="font-mono tabular-nums">{Math.round(activeBlock.x)}%</span>
-                  </div>
-                  <Slider
-                    min={10}
-                    max={90}
-                    step={1}
-                    value={[activeBlock.x]}
-                    onValueChange={([v]) => onUpdateBlock(activeBlock.id, { x: v })}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex justify-between text-[13px]">
-                    <span className="text-muted-foreground">Y</span>
-                    <span className="font-mono tabular-nums">{Math.round(activeBlock.y)}%</span>
-                  </div>
-                  <Slider
-                    min={10}
-                    max={88}
-                    step={1}
-                    value={[activeBlock.y]}
-                    onValueChange={([v]) => onUpdateBlock(activeBlock.id, { y: v })}
-                  />
-                </div>
-              </div>
+              <SliderField
+                label="Size"
+                value={activeBlock.fontScale}
+                min={0.5}
+                max={1.8}
+                step={0.02}
+                format={(v) => `${v.toFixed(2)}×`}
+                parse={(raw) => Number.parseFloat(raw)}
+                onChange={(v) => onUpdateBlock(activeBlock.id, { fontScale: v })}
+              />
+              <SliderField
+                label="Text width"
+                value={activeBlock.width}
+                min={35}
+                max={92}
+                step={1}
+                format={(v) => `${Math.round(v)}%`}
+                parse={(raw) => Number.parseFloat(raw)}
+                onChange={(v) => onUpdateBlock(activeBlock.id, { width: v })}
+              />
+              <p className="text-xs text-muted-foreground">
+                Drag the text on the canvas to place it anywhere.
+              </p>
             </div>
           ) : (
             <div className="surface-well flex flex-col items-center gap-3 rounded-xl p-6 text-center">
@@ -404,6 +552,27 @@ export const RightInspector = React.memo(function RightInspector({
                 <Icon icon={Add01Icon} />
                 Add Text Block
               </Button>
+            </div>
+          )}
+
+          {slideshow.slides.some((s) => s.texts.length > 0) && (
+            <div className="mt-auto flex flex-col gap-2 pt-2">
+              <Separator />
+              <Button
+                variant="secondary"
+                className="w-full"
+                disabled={autoLayoutBusy}
+                onClick={onAutoLayout}
+              >
+                <Icon
+                  icon={autoLayoutBusy ? Loading03Icon : MagicWand01Icon}
+                  className={cn(autoLayoutBusy && "animate-spin-snappy")}
+                />
+                Auto-Layout all slides
+              </Button>
+              <p className="text-center text-xs text-muted-foreground">
+                Moves text to calm, readable spots inside TikTok's safe zones.
+              </p>
             </div>
           )}
         </TabsPanel>
@@ -556,8 +725,11 @@ export const RightInspector = React.memo(function RightInspector({
           </div>
 
           <div className="flex flex-col gap-2">
-            <label className="text-[13px] font-medium text-muted-foreground">Caption</label>
+            <label htmlFor="deck-caption" className="text-[13px] font-medium text-muted-foreground">
+              Caption
+            </label>
             <Textarea
+              id="deck-caption"
               value={slideshow.caption}
               onChange={(e) => onUpdateDeckMeta({ caption: e.target.value })}
               placeholder="Natural human caption..."
@@ -651,7 +823,7 @@ export const RightInspector = React.memo(function RightInspector({
 
           {/* Live Anti-Slop Lint Report */}
           {lint && (
-            <div className="flex flex-col gap-2.5">
+            <div id="lint-report" className="flex scroll-mt-4 flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Anti-Slop Telemetry
@@ -663,13 +835,13 @@ export const RightInspector = React.memo(function RightInspector({
               <div className="surface-well grid grid-cols-3 gap-2 rounded-xl p-3 text-center">
                 <div className="flex flex-col gap-0.5">
                   <span className="text-base font-semibold tabular-nums">
-                    {lint.metrics.totalWords}
+                    {(lint.metrics.perSlideWords ?? []).reduce((a, b) => a + b, 0)}
                   </span>
                   <span className="text-xs text-muted-foreground">Words</span>
                 </div>
                 <div className="flex flex-col gap-0.5">
                   <span className="text-base font-semibold tabular-nums">
-                    {lint.metrics.estimatedTotalReadSec}s
+                    {Math.round(lint.metrics.estimatedDeckReadSec ?? 0)}s
                   </span>
                   <span className="text-xs text-muted-foreground">Read time</span>
                 </div>

@@ -120,7 +120,7 @@ export async function exportSlideshowVideo(
   const hasAudio = Boolean(resolvedAudioPath && existsSync(resolvedAudioPath));
   const format = options?.format ?? "standard";
   const isMicroLoop = format === "micro-loop";
-  const fps = options?.fps ?? 30;
+  const fps = Math.min(60, Math.max(1, Math.round(Number(options?.fps) || 30)));
   // Beat-sync defaults to a snappier 0.18s crossfade so downbeat transitions feel crisp
   const requestedFade =
     options?.fadeSeconds ?? (isMicroLoop ? 0.15 : options?.beatSync && hasAudio ? 0.18 : 0.35);

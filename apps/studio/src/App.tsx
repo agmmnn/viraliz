@@ -1,17 +1,11 @@
 import {
   Add01Icon,
+  Alert02Icon,
   Calendar03Icon,
-  CheckmarkCircle02Icon,
   Compass01Icon,
   DashboardSquare01Icon,
-  Download01Icon,
   Edit02Icon,
-  Film01Icon,
-  LiveStreaming02Icon,
   Loading03Icon,
-  MagicWand01Icon,
-  Moon02Icon,
-  Sun02Icon,
 } from "@hugeicons/core-free-icons";
 import { createAgent } from "@ui-sdk/react/agent";
 import {
@@ -24,6 +18,7 @@ import { Toaster, toast } from "sonner";
 import { CalendarView } from "@/components/CalendarView";
 import { CanvasStage } from "@/components/CanvasStage";
 import { ExploreView } from "@/components/ExploreView";
+import { AppMenu, DeckSwitcher, ExportMenu, type ThemePreference } from "@/components/HeaderMenus";
 import { LeftSidebar } from "@/components/LeftSidebar";
 import { LibraryView } from "@/components/LibraryView";
 import { RightInspector } from "@/components/RightInspector";
@@ -37,6 +32,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { studioApi } from "@/lib/api";
+import { useStudioFonts } from "@/lib/fonts";
 import type {
   Asset,
   BackgroundJob,
@@ -67,23 +63,31 @@ declare global {
 }
 
 export function App() {
-  const [theme, setTheme] = React.useState<"light" | "dark">(() => {
-    if (typeof window === "undefined") return "dark";
-    return document.documentElement.classList.contains("dark") ? "dark" : "light";
+  const [themePreference, setThemePreference] = React.useState<ThemePreference>(() => {
+    try {
+      const saved = localStorage.getItem("viraliz-theme");
+      if (saved === "light" || saved === "dark") return saved;
+    } catch {}
+    return "system";
   });
+  const [systemDark, setSystemDark] = React.useState(
+    () => typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches,
+  );
+  React.useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => setSystemDark(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  const theme: "light" | "dark" =
+    themePreference === "system" ? (systemDark ? "dark" : "light") : themePreference;
 
   React.useEffect(() => {
-    const root = document.documentElement;
-    if (theme === "dark") root.classList.add("dark");
-    else root.classList.remove("dark");
+    document.documentElement.classList.toggle("dark", theme === "dark");
     try {
-      localStorage.setItem("viraliz-theme", theme);
+      localStorage.setItem("viraliz-theme", themePreference);
     } catch {}
-  }, [theme]);
-
-  const toggleTheme = React.useCallback(() => {
-    setTheme((t) => (t === "dark" ? "light" : "dark"));
-  }, []);
+  }, [theme, themePreference]);
 
   const [workspace, setWorkspace] = React.useState<"editor" | "explore" | "library" | "calendar">(
     "editor",
@@ -108,6 +112,7 @@ export function App() {
     Array<{ id: string; name: string; pattern: string; example: string; bestVoice: VoiceProfile }>
   >([]);
   const [jobs, setJobs] = React.useState<BackgroundJob[]>([]);
+  useStudioFonts(fonts);
 
   const [voiceProfile, setVoiceProfile] = React.useState<VoiceProfile>("genz-casual");
   const [aiProvider, setAiProvider] = React.useState<
@@ -118,7 +123,9 @@ export function App() {
   const [sseConnected, setSseConnected] = React.useState(false);
   const [syncPulse, setSyncPulse] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
+  const [justSaved, setJustSaved] = React.useState(false);
   const [optimizing, setOptimizing] = React.useState(false);
+  const [inspectorTab, setInspectorTab] = React.useState<"text" | "media" | "deck">("text");
 
   const [newDeckOpen, setNewDeckOpen] = React.useState(false);
   const [exportVideoOpen, setExportVideoOpen] = React.useState(false);
@@ -126,9 +133,18 @@ export function App() {
   const [editorialOpen, setEditorialOpen] = React.useState(false);
 
   const saveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savedFlashTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSaveRef = React.useRef<{ id: string; patch: Partial<Slideshow> } | null>(null);
   const lastLocalDeckPatchRef = React.useRef<{ id: string; at: number } | null>(null);
   const activeIdRef = React.useRef<string | null>(null);
   activeIdRef.current = activeId;
+  // Latest decks, updated synchronously on local edits so back-to-back patches never see stale state
+  const slideshowsRef = React.useRef<Slideshow[]>([]);
+  slideshowsRef.current = slideshows;
+  // Per-deck undo / redo stacks. Each entry holds the previous values of the fields an edit changed.
+  const historyRef = React.useRef(
+    new Map<string, { undo: Array<Partial<Slideshow>>; redo: Array<Partial<Slideshow>>; lastAt: number }>(),
+  );
 
   // Expose @ui-sdk/react agent handle for AI co-pilot inspection
   React.useEffect(() => {
@@ -205,6 +221,12 @@ export function App() {
 
         setSyncPulse(true);
         setTimeout(() => setSyncPulse(false), 750);
+
+        // Someone else (MCP agent, CLI, background job) changed a deck: its local undo history is stale
+        if (data.type === "external.sync") historyRef.current.clear();
+        else if ((data.type === "deck.updated" || data.type === "deck.deleted") && data.id) {
+          historyRef.current.delete(data.id);
+        }
 
         if (
           data.type === "deck.updated" ||
@@ -335,48 +357,97 @@ export function App() {
     };
   }, [lintTextKey, voiceProfile]);
 
-  // Keyboard navigation (ArrowLeft / ArrowRight when not typing)
-  React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (!activeSlideshow) return;
-      if (e.key === "ArrowLeft") {
-        setSlideIndex((i) => Math.max(0, i - 1));
-      } else if (e.key === "ArrowRight") {
-        setSlideIndex((i) => Math.min(activeSlideshow.slides.length - 1, i + 1));
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [activeSlideshow]);
+  const flushSave = React.useCallback(() => {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    const pending = pendingSaveRef.current;
+    if (!pending) return;
+    pendingSaveRef.current = null;
+    lastLocalDeckPatchRef.current = { id: pending.id, at: Date.now() };
+    studioApi
+      .updateSlideshow(pending.id, pending.patch)
+      .then(() => {
+        setJustSaved(true);
+        if (savedFlashTimerRef.current) clearTimeout(savedFlashTimerRef.current);
+        savedFlashTimerRef.current = setTimeout(() => setJustSaved(false), 1600);
+      })
+      .catch((err) => toast.error(`Save failed: ${err.message}`))
+      .finally(() => {
+        if (!pendingSaveRef.current) setSaving(false);
+      });
+  }, []);
 
-  // Optimistic local patch + debounced SQLite persistence
+  const pushHistory = React.useCallback((deckId: string, before: Partial<Slideshow>) => {
+    const map = historyRef.current;
+    const entry = map.get(deckId) ?? { undo: [], redo: [], lastAt: 0 };
+    const now = Date.now();
+    const top = entry.undo[entry.undo.length - 1];
+    if (top && now - entry.lastAt < 600) {
+      // Coalesce rapid edits (typing, slider drags) into one undo step, keeping the oldest values
+      for (const key of Object.keys(before) as Array<keyof Slideshow>) {
+        if (!(key in top)) (top as Record<string, unknown>)[key] = before[key];
+      }
+    } else {
+      entry.undo.push(before);
+      if (entry.undo.length > 100) entry.undo.shift();
+    }
+    entry.redo = [];
+    entry.lastAt = now;
+    map.set(deckId, entry);
+  }, []);
+
+  // Optimistic local patch + debounced SQLite persistence (+ undo history)
   const patchActiveSlideshow = React.useCallback(
-    (updater: (prev: Slideshow) => Partial<Slideshow>) => {
-      if (!activeId) return;
-      let nextPatch: Partial<Slideshow> | null = null;
-      setSlideshows((prev) =>
-        prev.map((deck) => {
-          if (deck.id !== activeId) return deck;
-          nextPatch = updater(deck);
-          return { ...deck, ...nextPatch };
-        }),
-      );
-      if (!nextPatch) return;
-      const toSend = nextPatch;
-      const targetId = activeId;
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    (updater: (prev: Slideshow) => Partial<Slideshow>, opts?: { recordHistory?: boolean }) => {
+      const targetId = activeIdRef.current;
+      if (!targetId) return;
+      const deck = slideshowsRef.current.find((d) => d.id === targetId);
+      if (!deck) return;
+      const patch = updater(deck);
+      const keys = Object.keys(patch) as Array<keyof Slideshow>;
+      if (keys.length === 0) return;
+
+      if (opts?.recordHistory !== false) {
+        const before: Partial<Slideshow> = {};
+        for (const key of keys) (before as Record<string, unknown>)[key] = deck[key];
+        pushHistory(targetId, before);
+      }
+
+      const next = slideshowsRef.current.map((d) => (d.id === targetId ? { ...d, ...patch } : d));
+      slideshowsRef.current = next;
+      setSlideshows(next);
+
+      // Merge with any unsent patch so quick successive edits to different fields are all saved
+      if (pendingSaveRef.current && pendingSaveRef.current.id !== targetId) flushSave();
+      pendingSaveRef.current = {
+        id: targetId,
+        patch: { ...(pendingSaveRef.current?.patch ?? {}), ...patch },
+      };
       setSaving(true);
-      saveTimerRef.current = setTimeout(() => {
-        lastLocalDeckPatchRef.current = { id: targetId, at: Date.now() };
-        studioApi
-          .updateSlideshow(targetId, toSend)
-          .catch((err) => toast.error(`Save failed: ${err.message}`))
-          .finally(() => setSaving(false));
-      }, 280);
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = setTimeout(flushSave, 280);
     },
-    [activeId],
+    [flushSave, pushHistory],
+  );
+
+  const stepHistory = React.useCallback(
+    (direction: "undo" | "redo") => {
+      const id = activeIdRef.current;
+      if (!id) return;
+      const entry = historyRef.current.get(id);
+      const from = direction === "undo" ? entry?.undo : entry?.redo;
+      const values = from?.pop();
+      const deck = slideshowsRef.current.find((d) => d.id === id);
+      if (!entry || !values || !deck) return;
+      const current: Partial<Slideshow> = {};
+      for (const key of Object.keys(values) as Array<keyof Slideshow>) {
+        (current as Record<string, unknown>)[key] = deck[key];
+      }
+      (direction === "undo" ? entry.redo : entry.undo).push(current);
+      entry.lastAt = 0;
+      patchActiveSlideshow(() => values, { recordHistory: false });
+    },
+    [patchActiveSlideshow],
   );
 
   const updateCurrentSlide = (patch: Partial<Slide>) => {
@@ -438,7 +509,7 @@ export function App() {
     }));
   };
 
-  const handleAddPhotoSlide = () => {
+  const handleAddPhotoSlide = (atIndex?: number) => {
     if (!activeSlideshow) return;
     const newSlide: Slide = {
       id: `sl_${crypto.randomUUID().slice(0, 6)}`,
@@ -465,8 +536,12 @@ export function App() {
         },
       ],
     };
-    const nextIdx = activeSlideshow.slides.length;
-    patchActiveSlideshow((deck) => ({ slides: [...deck.slides, newSlide] }));
+    const nextIdx = atIndex ?? activeSlideshow.slides.length;
+    patchActiveSlideshow((deck) => {
+      const next = [...deck.slides];
+      next.splice(nextIdx, 0, newSlide);
+      return { slides: next };
+    });
     setSlideIndex(nextIdx);
     setViewMode("canvas");
   };
@@ -531,10 +606,101 @@ export function App() {
     toast.success("Inserted viral graphic slide");
   };
 
-  // Electron macOS native menu shortcuts (Cmd+N, Cmd+1..4, Cmd+E)
+  const isEditableTarget = (el: Element | null) => {
+    if (!el) return false;
+    const tag = el.tagName;
+    return (
+      tag === "INPUT" ||
+      tag === "TEXTAREA" ||
+      tag === "SELECT" ||
+      (el as HTMLElement).isContentEditable
+    );
+  };
+
+  // Keep the latest handlers in a ref so the global key listener is registered once
+  const shortcutStateRef = React.useRef({
+    workspace,
+    viewMode,
+    selectedBlockId,
+    slideIndex,
+    activeSlideshow,
+    stepHistory,
+    handleDuplicateSlide,
+    handleDeleteTextBlock,
+  });
+  shortcutStateRef.current = {
+    workspace,
+    viewMode,
+    selectedBlockId,
+    slideIndex,
+    activeSlideshow,
+    stepHistory,
+    handleDuplicateSlide,
+    handleDeleteTextBlock,
+  };
+
+  React.useEffect(() => {
+    const isElectron = Boolean(window.__viralizDesktop?.isElectron);
+    const onKey = (e: KeyboardEvent) => {
+      const st = shortcutStateRef.current;
+      const typing = isEditableTarget(e.target as Element | null);
+      const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+
+      if (mod && key === "n" && !isElectron) {
+        e.preventDefault();
+        setNewDeckOpen(true);
+        return;
+      }
+      if (st.workspace !== "editor" || !st.activeSlideshow) return;
+
+      // In Electron, undo/redo arrive through the native Edit menu (see onMenuAction below)
+      if (mod && key === "z" && !typing && !isElectron) {
+        e.preventDefault();
+        st.stepHistory(e.shiftKey ? "redo" : "undo");
+        return;
+      }
+      if (mod && key === "y" && !typing && !isElectron) {
+        e.preventDefault();
+        st.stepHistory("redo");
+        return;
+      }
+      if (typing) return;
+
+      if (mod && key === "d") {
+        e.preventDefault();
+        st.handleDuplicateSlide(st.slideIndex);
+      } else if (mod && key === "e") {
+        e.preventDefault();
+        setExportVideoOpen(true);
+      } else if (
+        !mod &&
+        (e.key === "Backspace" || e.key === "Delete") &&
+        st.viewMode === "canvas" &&
+        st.selectedBlockId
+      ) {
+        e.preventDefault();
+        st.handleDeleteTextBlock(st.selectedBlockId);
+      } else if (!mod && e.key === "ArrowLeft") {
+        setSlideIndex((i) => Math.max(0, i - 1));
+      } else if (!mod && e.key === "ArrowRight") {
+        setSlideIndex((i) => Math.min(st.activeSlideshow!.slides.length - 1, i + 1));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Electron macOS native menu shortcuts (Cmd+N, Cmd+1..4, Cmd+E, Cmd+Z)
   React.useEffect(() => {
     const cleanup = window.__viralizDesktop?.onMenuAction?.((action) => {
-      if (action === "new-deck") setNewDeckOpen(true);
+      if (action === "undo" || action === "redo") {
+        // Text fields keep their own native undo; everything else uses deck history
+        if (isEditableTarget(document.activeElement)) document.execCommand(action);
+        else if (shortcutStateRef.current.workspace === "editor") {
+          shortcutStateRef.current.stepHistory(action);
+        }
+      } else if (action === "new-deck") setNewDeckOpen(true);
       else if (action === "export-video") setExportVideoOpen(true);
       else if (action === "workspace-editor") setWorkspace("editor");
       else if (action === "workspace-explore") setWorkspace("explore");
@@ -547,6 +713,33 @@ export function App() {
     });
     return () => cleanup?.();
   }, []);
+
+  const handleAutoLayout = async () => {
+    if (!activeSlideshow) return;
+    setOptimizing(true);
+    try {
+      pushHistory(activeSlideshow.id, { slides: activeSlideshow.slides });
+      // Mark the server's deck.updated echo as ours so it does not wipe this undo step
+      lastLocalDeckPatchRef.current = { id: activeSlideshow.id, at: Date.now() };
+      const res = await studioApi.optimizeLayout(activeSlideshow.id);
+      const updated = res?.slideshow ?? (await studioApi.getSlideshow(activeSlideshow.id));
+      if (updated?.id) {
+        setSlideshows((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+      }
+      const count = res?.adjustments?.length ?? 0;
+      toast.success(
+        count > 0
+          ? `Auto-Layout moved text on ${count} slide(s)`
+          : "Text is already readable and inside the safe zones",
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Auto-Layout failed");
+    } finally {
+      setOptimizing(false);
+    }
+  };
+
+  const lintIssueCount = lint?.issues.length ?? 0;
 
   const isMacElectron =
     typeof window !== "undefined" &&
@@ -567,15 +760,7 @@ export function App() {
         )}
       >
         <div className="flex min-w-0 items-center gap-3">
-          {/* Brand Mark */}
-          <div className="flex items-center gap-2.5">
-            <img
-              src="/logo-mark.png"
-              alt="Viraliz"
-              className="size-8 rounded-[9px] object-contain shadow-[0_2px_10px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.08)]"
-            />
-            <span className="text-[15px] font-semibold tracking-tight">Viraliz</span>
-          </div>
+          <AppMenu themePreference={themePreference} onChangeTheme={setThemePreference} />
 
           {/* Primary Workspace Switcher (@ui-sdk/react) */}
           <SegmentedControl
@@ -606,24 +791,43 @@ export function App() {
             </SegmentedControlItem>
           </SegmentedControl>
 
-          {/* Live MCP Sync Pill */}
-          <Badge
-            variant={sseConnected ? "success" : "secondary"}
-            className={cn(
-              "hidden gap-1.5 transition-shadow duration-150 xl:inline-flex",
-              syncPulse && "ring-2 ring-emerald-400/60",
-            )}
-          >
-            <Icon icon={LiveStreaming02Icon} className={cn("size-3.5", sseConnected && "animate-pulse")} />
-            {sseConnected ? "Live MCP" : "Offline"}
-          </Badge>
-
-          {saving && (
-            <span className="text-xs text-muted-foreground">Saving...</span>
+          {workspace === "editor" && (
+            <>
+              <span className="h-5 w-px shrink-0 bg-border" aria-hidden />
+              <DeckSwitcher
+                slideshows={slideshows}
+                activeSlideshow={activeSlideshow}
+                renderBust={renderBust}
+                onSelect={(id) => {
+                  setActiveId(id);
+                  setSlideIndex(0);
+                  setViewMode((m) => (m === "video" ? "canvas" : m));
+                }}
+                onRename={(title) => patchActiveSlideshow(() => ({ title }))}
+                onDelete={async (id) => {
+                  await studioApi.deleteSlideshow(id);
+                  historyRef.current.delete(id);
+                  toast.success("Deck deleted");
+                  await loadWorkspace();
+                }}
+                onNew={() => setNewDeckOpen(true)}
+              />
+              {activeSlideshow && (
+                <span
+                  className={cn(
+                    "text-xs text-muted-foreground transition-opacity duration-300",
+                    saving || justSaved ? "opacity-100" : "opacity-0",
+                  )}
+                  aria-live="polite"
+                >
+                  {saving ? "Saving…" : "Saved"}
+                </span>
+              )}
+            </>
           )}
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3">
           {/* Active background job indicator */}
           {activeRunningJob && (
             <Badge variant="warning" className="gap-1.5">
@@ -632,88 +836,61 @@ export function App() {
             </Badge>
           )}
 
-          {/* Live Anti-Slop Score */}
-          {lint && (
-            <Badge
-              variant={
-                lint.score >= 90 ? "success" : lint.passed ? "warning" : "destructive"
-              }
+          {/* Anti-Slop lint: only speaks up when there is something to fix */}
+          {workspace === "editor" && lint && lintIssueCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setInspectorTab("deck");
+                requestAnimationFrame(() =>
+                  document.getElementById("lint-report")?.scrollIntoView({ behavior: "smooth" }),
+                );
+              }}
+              title="Open copy suggestions"
+              className="cursor-pointer"
             >
-              <Icon icon={CheckmarkCircle02Icon} className="size-3.5" />
-              Lint {lint.score}/100
-            </Badge>
+              <Badge variant={lint.passed ? "warning" : "destructive"} className="gap-1.5">
+                <Icon icon={Alert02Icon} className="size-3.5" />
+                {lintIssueCount} {lintIssueCount === 1 ? "suggestion" : "suggestions"}
+              </Badge>
+            </button>
           )}
 
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-            title={theme === "dark" ? "Light mode" : "Dark mode"}
-            onClick={toggleTheme}
+          {/* Live sync status with MCP agents / CLI */}
+          <span
+            className="flex items-center gap-1.5 text-xs text-muted-foreground"
+            title={
+              sseConnected
+                ? "Live sync on: decks made by Claude Code, Codex or the CLI show up here instantly"
+                : "Live sync offline: reconnecting to the local Viraliz daemon"
+            }
           >
-            <Icon icon={theme === "dark" ? Sun02Icon : Moon02Icon} />
-          </Button>
+            <span
+              className={cn(
+                "size-2 rounded-full transition-shadow duration-150",
+                sseConnected ? "bg-emerald-500" : "bg-zinc-400 dark:bg-zinc-600",
+                syncPulse && "ring-4 ring-emerald-400/35",
+              )}
+            />
+            {sseConnected ? "MCP" : "Offline"}
+          </span>
 
-          <Button size="sm" variant="ghost" onClick={() => setNewDeckOpen(true)}>
-            <Icon icon={Add01Icon} />
-            New
-          </Button>
-
-          {activeSlideshow && (
-            <>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={optimizing}
-                onClick={async () => {
-                  setOptimizing(true);
-                  try {
-                    const res = await studioApi.optimizeLayout(activeSlideshow.id);
-                    const updated =
-                      res?.slideshow ?? (await studioApi.getSlideshow(activeSlideshow.id));
-                    if (updated?.id) {
-                      setSlideshows((prev) =>
-                        prev.map((d) => (d.id === updated.id ? updated : d)),
-                      );
-                    }
-                    const count = res?.adjustments?.length ?? 0;
-                    toast.success(
-                      count > 0
-                        ? `Auto-Layout adjusted ${count} slide(s) for contrast & TikTok safe zones`
-                        : "Already optimal — text is inside safe zones with clean contrast",
-                    );
-                  } catch (err) {
-                    toast.error(err instanceof Error ? err.message : "Optimization failed");
-                  } finally {
-                    setOptimizing(false);
-                  }
-                }}
-              >
-                {optimizing ? (
-                  <Icon icon={Loading03Icon} className="animate-spin-snappy" />
-                ) : (
-                  <Icon icon={MagicWand01Icon} />
-                )}
-                Auto-Layout
-              </Button>
-
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={async () => {
-                  await studioApi.renderSlideshow(activeSlideshow.id, false);
-                  toast.message("Rendering 1080×1920 JPEGs...");
-                }}
-              >
-                <Icon icon={Download01Icon} />
-                Render
-              </Button>
-
-              <Button size="sm" onClick={() => setExportVideoOpen(true)}>
-                <Icon icon={Film01Icon} />
-                Export MP4
-              </Button>
-            </>
+          {workspace === "editor" && activeSlideshow && (
+            <ExportMenu
+              onExportVideo={() => setExportVideoOpen(true)}
+              onExportImages={async () => {
+                await studioApi.renderSlideshow(activeSlideshow.id, false);
+                toast.message("Rendering 1080×1920 JPEGs...");
+              }}
+              onExportPublishPack={async () => {
+                try {
+                  const pack = await studioApi.exportPublishPack(activeSlideshow.id);
+                  toast.success(`Publish pack ready: ${pack.packDir}`);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Publish pack failed");
+                }
+              }}
+            />
           )}
         </div>
       </header>
@@ -761,23 +938,12 @@ export function App() {
         ) : (
         <>
         <LeftSidebar
-          slideshows={slideshows}
           activeSlideshow={activeSlideshow}
           slideIndex={slideIndex}
           renderBust={renderBust}
-          onSelectSlideshow={(id) => {
-            setActiveId(id);
-            setSlideIndex(0);
-            setViewMode((m) => (m === "video" ? "canvas" : m));
-          }}
           onSelectSlide={(idx) => {
             setSlideIndex(idx);
             setViewMode((m) => (m === "video" ? "canvas" : m));
-          }}
-          onDeleteSlideshow={async (id) => {
-            await studioApi.deleteSlideshow(id);
-            toast.success("Deck deleted");
-            await loadWorkspace();
           }}
           onAddPhotoSlide={handleAddPhotoSlide}
           onMoveSlide={handleMoveSlide}
@@ -803,6 +969,19 @@ export function App() {
               onMoveBlock={(blockId, x, y) => updateTextBlock(blockId, { x, y })}
               onToggleSafeZones={() => setShowSafeZones((v) => !v)}
               onChangeViewMode={setViewMode}
+              onEditSlide={(idx) => {
+                setSlideIndex(idx);
+                setViewMode("canvas");
+                setInspectorTab("text");
+              }}
+              onEditCaption={() => {
+                setInspectorTab("deck");
+                requestAnimationFrame(() => {
+                  const el = document.getElementById("deck-caption");
+                  el?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  el?.focus();
+                });
+              }}
             />
 
             <RightInspector
@@ -815,6 +994,10 @@ export function App() {
               lint={lint}
               voiceProfile={voiceProfile}
               jobs={jobs}
+              tab={inspectorTab}
+              onTabChange={setInspectorTab}
+              autoLayoutBusy={optimizing}
+              onAutoLayout={handleAutoLayout}
               onChangeVoiceProfile={setVoiceProfile}
               onSelectBlock={setSelectedBlockId}
               onUpdateSlide={updateCurrentSlide}
@@ -848,7 +1031,7 @@ export function App() {
               />
               <h2 className="text-lg font-semibold">Welcome to Viraliz Studio</h2>
               <p className="text-sm leading-relaxed text-muted-foreground">
-                Create a viral deck here or generate one from Claude Code / Codex / Antigravity — it will appear live on this canvas.
+                Make a deck here, or ask Claude Code or Codex to make one. It shows up here live.
               </p>
               <Button size="lg" onClick={() => setNewDeckOpen(true)}>
                 <Icon icon={Add01Icon} />

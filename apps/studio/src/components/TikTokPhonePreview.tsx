@@ -1,4 +1,5 @@
 import {
+  Edit02Icon,
   PauseIcon,
   PlayIcon,
   RefreshIcon,
@@ -22,6 +23,8 @@ interface TikTokPhonePreviewProps {
   product?: Product | null;
   slideIndex: number;
   onSelectSlide: (idx: number) => void;
+  onEditSlide: (idx: number) => void;
+  onEditCaption: () => void;
 }
 
 // Logical iPhone 18 Pro viewport matching /iphone-18-pro-frame.png cutout (808x1750 -> 393x852)
@@ -41,6 +44,8 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
   product,
   slideIndex,
   onSelectSlide,
+  onEditSlide,
+  onEditCaption,
 }: TikTokPhonePreviewProps) {
   const [surface, setSurface] = React.useState<"fyp" | "search">("fyp");
   const [playing, setPlaying] = React.useState(true);
@@ -49,7 +54,6 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
   const [liked, setLiked] = React.useState(false);
   const [saved, setSaved] = React.useState(false);
   const [followed, setFollowed] = React.useState(false);
-  const [captionExpanded, setCaptionExpanded] = React.useState(false);
   const [showCounterPill, setShowCounterPill] = React.useState(false);
   const [slidesHtml, setSlidesHtml] = React.useState<Record<string, string>>({});
 
@@ -327,6 +331,8 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
               onPointerDown={handleCarouselPointerDown}
               onPointerMove={handleCarouselPointerMove}
               onPointerUp={handleCarouselPointerUp}
+              onDoubleClick={() => onEditSlide(slideIndex)}
+              title="Click to pause, double-click to edit this slide"
             >
               <div
                 className="flex h-full w-full items-center"
@@ -672,10 +678,11 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
 
               {/* Caption + Hashtags */}
               <div
-                onClick={() => setCaptionExpanded((v) => !v)}
-                className="cursor-pointer text-[13.5px] leading-[1.32] text-white/92 drop-shadow-sm"
+                onClick={onEditCaption}
+                title="Edit caption and hashtags"
+                className="-mx-1 cursor-pointer rounded-md px-1 text-[13.5px] leading-[1.32] text-white/92 drop-shadow-sm hover:bg-white/10"
               >
-                <p className={cn(!captionExpanded && "line-clamp-2")}>
+                <p className="line-clamp-2">
                   {slideshow.caption || "Swipe through to save this for later."}{" "}
                   {slideshow.hashtags.length > 0 && (
                     <span className="font-semibold text-white/95">
@@ -808,7 +815,7 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
           onValueChange={(v) => {
             if (v === "fyp" || v === "search") setSurface(v);
           }}
-          className="uisdk-segmented"
+          className="uisdk-segmented uisdk-segmented-floating"
         >
           <SegmentedControlIndicator className="uisdk-segmented-indicator" />
           <SegmentedControlItem value="fyp" className="uisdk-segmented-item">
@@ -825,6 +832,7 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
             size="icon-sm"
             variant="ghost"
             className="size-8 rounded-full"
+            aria-label={playing ? "Pause" : "Play"}
             title={playing ? "Pause auto-slide (Space)" : "Play auto-slide (Space)"}
             onClick={() => setPlaying((p) => !p)}
           >
@@ -834,7 +842,8 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
             size="icon-sm"
             variant="ghost"
             className="size-8 rounded-full"
-            title="Restart from Slide 1"
+            aria-label="Restart"
+            title="Restart from slide 1"
             onClick={() => {
               onSelectSlide(0);
               setPlaying(true);
@@ -847,19 +856,21 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
           </span>
           <button
             type="button"
-            title="Cycle TikTok auto-slide speed"
+            title="Time on each slide. Click to change."
+            aria-label={`Time per slide: ${(cadenceMs / 1000).toFixed(1)} seconds`}
             onClick={() =>
               setCadenceMs((c) => (c === 2600 ? 2000 : c === 2000 ? 3500 : 2600))
             }
             className="rounded-full bg-[var(--tint-hover)] px-2.5 py-1 text-xs font-mono text-foreground hover:bg-[var(--tint-active)] cursor-pointer tabular-nums"
           >
-            {(cadenceMs / 1000).toFixed(1)}s
+            {(cadenceMs / 1000).toFixed(1)}s / slide
           </button>
           {audioSrc && (
             <Button
               size="icon-sm"
               variant="ghost"
               className="size-8 rounded-full"
+              aria-label={muted ? "Unmute" : "Mute"}
               title={muted ? "Unmute sound" : "Mute sound"}
               onClick={() => setMuted((m) => !m)}
             >
@@ -867,6 +878,17 @@ export const TikTokPhonePreview = React.memo(function TikTokPhonePreview({
             </Button>
           )}
         </div>
+
+        <Button
+          size="sm"
+          variant="secondary"
+          className="h-9 rounded-full px-3.5 text-[13px]"
+          title="Edit this slide on the canvas (or double-click the phone)"
+          onClick={() => onEditSlide(slideIndex)}
+        >
+          <Icon icon={Edit02Icon} />
+          Edit slide
+        </Button>
       </div>
     </div>
   );
