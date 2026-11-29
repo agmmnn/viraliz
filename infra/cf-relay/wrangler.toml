@@ -6,15 +6,16 @@ compatibility_date = "2025-04-01"
 [triggers]
 crons = ["*/5 * * * *"]
 
-# R2 bucket for temporary TikTok PULL_FROM_URL photo/video hosting (auto-deleted 1h after publish)
-[[r2_buckets]]
-binding = "MEDIA_BUCKET"
-bucket_name = "viraliz-media"
-
-# KV namespace for one-time OAuth claim codes and scheduled jobs
+# KV namespace for temporary media (up to 25 MB/file), one-time OAuth claim codes, and scheduled jobs
+# Works on Cloudflare's 100% free Workers plan with NO credit card / NO R2 subscription required.
 [[kv_namespaces]]
 binding = "STATE_KV"
 id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+# Optional: uncomment to store >25 MB videos in R2 instead of KV (requires enabling Cloudflare R2)
+# [[r2_buckets]]
+# binding = "MEDIA_BUCKET"
+# bucket_name = "viraliz-media"
 
 # Configure secrets via `wrangler secret put`:
 #   wrangler secret put RELAY_SECRET

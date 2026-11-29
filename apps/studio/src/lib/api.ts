@@ -46,10 +46,24 @@ export const studioApi = {
     chromeCdpUrl?: string | null;
     localOpenAiUrl?: string;
     localOpenAiModel?: string;
+    relayUrl?: string | null;
+    relaySecret?: string | null;
   }) =>
-    apiFetch<{ aiProvider: string }>("/api/settings", {
+    apiFetch<{ aiProvider: string; relayUrl?: string | null }>("/api/settings", {
       method: "PATCH",
       body: JSON.stringify(patch),
+    }),
+
+  testRelay: (body?: { relayUrl?: string; relaySecret?: string }) =>
+    apiFetch<{ ok: boolean; status: number; service?: string; detail: string }>("/api/relay/test", {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
+    }),
+
+  claimTikTokAccount: (state: string, code: string) =>
+    apiFetch<ConnectedAccount>("/api/accounts/claim-tiktok", {
+      method: "POST",
+      body: JSON.stringify({ state, code }),
     }),
 
   importAuthFromCdp: (service: "tiktok" | "pinterest" = "tiktok", cdpUrl?: string) =>

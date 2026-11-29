@@ -19,10 +19,71 @@ export function resolveRelayConfig(store: Store): RelayConfig {
 
   if (!url || !secret) {
     throw new Error(
-      "Cloudflare Relay is not configured. Deploy infra/cf-relay and run: viraliz settings set --relay-url https://your-relay.domain --relay-secret <secret>",
+      "Cloudflare Relay is not configured. Open Settings → Cloud Relay in Viraliz Studio, or run: viraliz settings set --relay-url https://your-relay.domain --relay-secret <secret>",
     );
   }
   return { url, secret };
+}
+
+export async function testRelayConnection(cfg: RelayConfig): Promise<{
+  ok: boolean;
+  status: number;
+  service?: string;
+  detail: string;
+}> {
+  const cleanUrl = cfg.url.trim().replace(/\/$/, "");
+  const cleanSecret = cfg.secret.trim();
+  if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl)) {
+    return { ok: false, status: 0, detail: "Relay URL must start with https:// (or http://)." };
+  }
+  if (!cleanSecret) {
+    return { ok: false, status: 0, detail: "Relay Secret is required." };
+  }
+  try {
+    const res = await fetch(`${cleanUrl}/`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${cleanSecret}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    const text = await res.text();
+    let data: { ok?: boolean; service?: string; error?: string } | null = null;
+    try {
+      data = text ? (JSON.parse(text) as { ok?: boolean; service?: string; error?: string }) : null;
+    } catch {}
+    if (res.status === 401) {
+      return {
+        ok: false,
+        status: 401,
+        detail: "Relay reachable, but RELAY_SECRET was rejected (401 Unauthorized).",
+      };
+    }
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        detail: data?.error ?? `Relay returned HTTP ${res.status}.`,
+      };
+    }
+    if (data?.ok && data?.service === "viraliz-relay") {
+      return {
+        ok: true,
+        status: res.status,
+        service: data.service,
+        detail: `Connected to ${data.service} at ${cleanUrl}`,
+      };
+    }
+    return {
+      ok: false,
+      status: res.status,
+      detail: "Endpoint responded, but does not look like a viraliz-relay worker.",
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      detail: err instanceof Error ? err.message : "Could not reach relay URL.",
+    };
+  }
 }
 
 export async function relayJson<T>(

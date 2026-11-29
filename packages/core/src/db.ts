@@ -47,6 +47,7 @@ export type StoreChangeKind =
   | "blueprint.updated"
   | "persona.updated"
   | "sound.updated"
+  | "account.updated"
   | "calendar.updated"
   | "settings.updated"
   | "external.sync";

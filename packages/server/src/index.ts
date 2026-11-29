@@ -36,7 +36,13 @@ import {
   lintSlideshowCopy,
   VIRAL_HOOK_FORMULAS,
 } from "@viraliz/prompts";
-import { exportPublishPack, runSchedulerTick } from "@viraliz/publishers";
+import {
+  claimTikTokAccountFromRelay,
+  exportPublishPack,
+  runSchedulerTick,
+  scheduleViaCloudflareRelay,
+  testRelayConnection,
+} from "@viraliz/publishers";
 import {
   analyzeAudioBeats,
   BUNDLED_FONTS_DIR,
@@ -324,8 +330,13 @@ export async function startViralizServer(options?: {
       }
 
       if (path === "/api/status" && method === "GET") {
+        const settings = store.getSettings();
+        const envRelayUrl = process.env.VIRALIZ_RELAY_URL?.trim() || null;
+        const envRelaySecret = process.env.VIRALIZ_RELAY_SECRET?.trim() || null;
+        const effectiveRelayUrl = (envRelayUrl ?? settings.relayUrl ?? "").trim().replace(/\/$/, "") || null;
+        const effectiveHasSecret = Boolean((envRelaySecret ?? settings.relaySecret ?? "").trim());
         const [providers, auth] = await Promise.all([
-          detectLocalProviders(store.getSettings().localOpenAiUrl),
+          detectLocalProviders(settings.localOpenAiUrl),
           checkAuthStatus(store),
         ]);
         sendJson(res, 200, {
@@ -333,7 +344,16 @@ export async function startViralizServer(options?: {
           exportRoot: store.paths.exports,
           mcpUrl: `http://127.0.0.1:${port}/mcp`,
           stdioEntryPath: resolve(import.meta.dir, "../../mcp/src/stdio.ts"),
-          settings: store.getSettings(),
+          settings: {
+            ...settings,
+            relaySecret: null,
+          },
+          relay: {
+            configured: Boolean(effectiveRelayUrl && effectiveHasSecret),
+            url: effectiveRelayUrl,
+            hasSecret: effectiveHasSecret,
+            source: envRelayUrl ? "env" : settings.relayUrl ? "settings" : "none",
+          },
           providers,
           auth,
           counts: {
@@ -345,6 +365,21 @@ export async function startViralizServer(options?: {
             sounds: store.listSounds().length,
           },
         });
+        return;
+      }
+
+      if (path === "/api/relay/test" && method === "POST") {
+        const body = await readJsonBody<{ relayUrl?: string; relaySecret?: string }>(req);
+        const settings = store.getSettings();
+        const url = (body.relayUrl ?? process.env.VIRALIZ_RELAY_URL ?? settings.relayUrl ?? "").trim();
+        const secret = (
+          body.relaySecret ||
+          process.env.VIRALIZ_RELAY_SECRET ||
+          settings.relaySecret ||
+          ""
+        ).trim();
+        const result = await testRelayConnection({ url, secret });
+        sendJson(res, 200, result);
         return;
       }
 
@@ -577,6 +612,20 @@ export async function startViralizServer(options?: {
         return;
       }
 
+      if (path === "/api/accounts/claim-tiktok" && method === "POST") {
+        const body = await readJsonBody<{ state?: string; code?: string }>(req);
+        const state = body.state?.trim() ?? "";
+        const code = body.code?.trim() ?? "";
+        if (!state || !code) {
+          sendJson(res, 400, { error: "Both state and code are required." });
+          return;
+        }
+        const account = await claimTikTokAccountFromRelay(store, state, code);
+        store.emitChange("account.updated", account.id);
+        sendJson(res, 200, account);
+        return;
+      }
+
       if (path === "/api/calendar" && method === "GET") {
         sendJson(res, 200, store.getCalendar());
         return;
@@ -593,14 +642,26 @@ export async function startViralizServer(options?: {
         if (!body.slideshowId || !body.scheduledAt) {
           return sendJson(res, 400, { error: "slideshowId and scheduledAt are required" });
         }
-        const created = store.createScheduledJob({
-          slideshowId: body.slideshowId,
-          accountId: body.accountId ?? null,
-          target: body.target ?? "publish-pack",
-          postMode: body.postMode ?? "draft",
-          mediaFormat: body.mediaFormat ?? "photos",
-          scheduledAt: body.scheduledAt,
-        });
+        const target = body.target ?? "publish-pack";
+        const hasRelay = Boolean(
+          (process.env.VIRALIZ_RELAY_URL ?? store.getSettings().relayUrl ?? "").trim(),
+        );
+        const created =
+          target === "tiktok-api" && body.accountId && hasRelay
+            ? await scheduleViaCloudflareRelay(store, body.slideshowId, {
+                accountId: body.accountId,
+                scheduledAt: body.scheduledAt,
+                mediaFormat: body.mediaFormat ?? "photos",
+                postMode: body.postMode ?? "draft",
+              })
+            : store.createScheduledJob({
+                slideshowId: body.slideshowId,
+                accountId: body.accountId ?? null,
+                target,
+                postMode: body.postMode ?? "draft",
+                mediaFormat: body.mediaFormat ?? "photos",
+                scheduledAt: body.scheduledAt,
+              });
         store.emitChange("calendar.updated", created.id);
         sendJson(res, 201, created);
         return;

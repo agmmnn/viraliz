@@ -1,20 +1,92 @@
 /**
- * Self-hosted Cloudflare Workers + R2 + KV + Cron relay for viraliz.
+ * Self-hosted Cloudflare Workers + KV (+ optional R2) + Cron relay for viraliz.
  *
- * Holds only what a local desktop/CLI app cannot hold safely on its own:
+ * Works on Cloudflare's 100% free Workers plan (NO R2 subscription / credit card required):
  * 1. TikTok OAuth v2 client_secret (auth redirect, claim, token refresh)
- * 2. Temporary verified-domain R2 hosting for TikTok PHOTO PULL_FROM_URL
+ * 2. Temporary verified-domain media hosting for TikTok PHOTO PULL_FROM_URL
+ *    (stored in STATE_KV by default up to 25 MiB/file with auto-TTL, or MEDIA_BUCKET R2 if bound)
  * 3. Unattended scheduled publishing via Cloudflare Cron Triggers (`*\/5 * * * *`)
- *    with automatic R2 media + token cleanup 1 hour after posting.
+ *    with automatic media + token cleanup 1 hour after posting.
  */
 
 export interface Env {
-  MEDIA_BUCKET: R2Bucket;
   STATE_KV: KVNamespace;
+  MEDIA_BUCKET?: R2Bucket;
   RELAY_SECRET: string;
   TIKTOK_CLIENT_KEY: string;
   TIKTOK_CLIENT_SECRET: string;
   PUBLIC_BASE_URL?: string;
+}
+
+const MAX_KV_MEDIA_BYTES = 24 * 1024 * 1024;
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function putMedia(
+  env: Env,
+  key: string,
+  req: Request,
+  contentType: string,
+  prefix: "now" | "scheduled",
+): Promise<Response | null> {
+  if (env.MEDIA_BUCKET) {
+    await env.MEDIA_BUCKET.put(key, req.body, {
+      httpMetadata: { contentType },
+    });
+    return null;
+  }
+  const bytes = await req.arrayBuffer();
+  if (bytes.byteLength > MAX_KV_MEDIA_BYTES) {
+    return json(
+      {
+        error:
+          "File exceeds Cloudflare KV's 25 MB per-key limit. Bind an optional MEDIA_BUCKET R2 bucket in wrangler.toml for larger videos.",
+      },
+      413,
+    );
+  }
+  await env.STATE_KV.put(`media:${key}`, bytes, {
+    metadata: { contentType },
+    expirationTtl: prefix === "now" ? 3600 : 60 * 60 * 24 * 30,
+  });
+  return null;
+}
+
+async function getMedia(env: Env, key: string): Promise<Response> {
+  if (env.MEDIA_BUCKET) {
+    const obj = await env.MEDIA_BUCKET.get(key);
+    if (!obj) return json({ error: "Not found" }, 404);
+    const headers = new Headers();
+    obj.writeHttpMetadata(headers);
+    headers.set("Cache-Control", "public, max-age=3600");
+    return new Response(obj.body, { headers });
+  }
+  const { value, metadata } = await env.STATE_KV.getWithMetadata<{ contentType?: string }>(
+    `media:${key}`,
+    "arrayBuffer",
+  );
+  if (!value) return json({ error: "Not found" }, 404);
+  return new Response(value, {
+    headers: {
+      "Content-Type": metadata?.contentType || "application/octet-stream",
+      "Cache-Control": "public, max-age=3600",
+    },
+  });
+}
+
+async function deleteMedia(env: Env, keys: string[]): Promise<void> {
+  if (keys.length === 0) return;
+  if (env.MEDIA_BUCKET) {
+    await env.MEDIA_BUCKET.delete(keys);
+    return;
+  }
+  await Promise.all(keys.map((k) => env.STATE_KV.delete(`media:${k}`)));
 }
 
 interface StoredJob {
@@ -176,16 +248,11 @@ export default {
     const url = new URL(req.url);
     const origin = baseUrl(req, env);
 
-    // 1. Public R2 media serving for TikTok PULL_FROM_URL
+    // 1. Public temporary media serving for TikTok PULL_FROM_URL (KV or optional R2)
     if (req.method === "GET" && url.pathname.startsWith("/media/")) {
       const key = url.pathname.slice("/media/".length);
       if (!key || key.includes("..")) return json({ error: "Invalid key" }, 400);
-      const obj = await env.MEDIA_BUCKET.get(key);
-      if (!obj) return json({ error: "Not found" }, 404);
-      const headers = new Headers();
-      obj.writeHttpMetadata(headers);
-      headers.set("Cache-Control", "public, max-age=3600");
-      return new Response(obj.body, { headers });
+      return getMedia(env, key);
     }
 
     // 2. TikTok OAuth start (opens in system browser)
@@ -239,11 +306,16 @@ export default {
         { expirationTtl: 600 },
       );
 
+      const safeState = escapeHtml(state);
+      const safeCode = escapeHtml(claimCode);
       return new Response(
-        `<!doctype html><html><body style="font-family:system-ui;padding:40px;max-width:600px;margin:auto">
+        `<!doctype html><html><body style="font-family:system-ui,-apple-system,sans-serif;padding:40px;max-width:620px;margin:auto;line-height:1.5;color:#111">
           <h2>TikTok account linked</h2>
-          <p>Run this command in your terminal to finish saving the account locally:</p>
-          <pre style="background:#111;color:#fff;padding:14px;border-radius:8px;overflow:auto">bun run cli account claim --state ${state} --code ${claimCode}</pre>
+          <p>Paste these values into <strong>Viraliz Studio → Settings → Cloud Relay → Link Account</strong>:</p>
+          <p><strong>State:</strong><br><code style="display:block;background:#f4f4f6;padding:10px;border-radius:8px;word-break:break-all">${safeState}</code></p>
+          <p><strong>Code:</strong><br><code style="display:block;background:#f4f4f6;padding:10px;border-radius:8px;word-break:break-all">${safeCode}</code></p>
+          <p style="margin-top:24px;color:#555;font-size:13px">Or via CLI:</p>
+          <pre style="background:#111;color:#fff;padding:14px;border-radius:8px;overflow:auto">bun run cli account claim --state ${safeState} --code ${safeCode}</pre>
         </body></html>`,
         { headers: { "Content-Type": "text/html; charset=utf-8" } },
       );
@@ -280,16 +352,15 @@ export default {
       const ext = (url.searchParams.get("ext") || "jpg").replace(/[^a-z0-9]/gi, "");
       const key = `${prefix}/${Date.now()}-${randomToken(12)}.${ext}`;
       const contentType = req.headers.get("Content-Type") || "image/jpeg";
-      await env.MEDIA_BUCKET.put(key, req.body, {
-        httpMetadata: { contentType },
-      });
+      const errResp = await putMedia(env, key, req, contentType, prefix);
+      if (errResp) return errResp;
       return json({ key, publicUrl: `${origin}/media/${key}` });
     }
 
     if (req.method === "POST" && url.pathname === "/api/uploads/delete") {
       const { keys } = (await req.json()) as { keys?: string[] };
       if (Array.isArray(keys) && keys.length > 0) {
-        await env.MEDIA_BUCKET.delete(keys);
+        await deleteMedia(env, keys);
       }
       return json({ deleted: keys?.length ?? 0 });
     }
@@ -337,13 +408,13 @@ export default {
       if (raw) {
         const j = JSON.parse(raw) as StoredJob;
         const keys = [...(j.imageKeys ?? []), ...(j.videoKey ? [j.videoKey] : [])];
-        if (keys.length) await env.MEDIA_BUCKET.delete(keys);
+        if (keys.length) await deleteMedia(env, keys);
         await env.STATE_KV.delete(`job:${id}`);
       }
       return json({ cancelled: true });
     }
 
-    return json({ ok: true, service: "viraliz-relay" });
+    return json({ ok: true, service: "viraliz-relay", storage: env.MEDIA_BUCKET ? "r2" : "kv" });
   },
 
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
@@ -365,7 +436,7 @@ export default {
         });
       } else if (job.cleanupAfter && job.cleanupAfter <= now) {
         const keys = [...(job.imageKeys ?? []), ...(job.videoKey ? [job.videoKey] : [])];
-        if (keys.length) await env.MEDIA_BUCKET.delete(keys);
+        if (keys.length) await deleteMedia(env, keys);
         await env.STATE_KV.put(
           key.name,
           JSON.stringify({ ...job, imageKeys: [], videoKey: undefined, cleanupAfter: null }),

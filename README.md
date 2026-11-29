@@ -141,6 +141,18 @@ Data lives in `~/.viraliz/`. Override with `VIRALIZ_DATA_DIR`.
 
 </details>
 
+<details>
+<summary><strong>Optional: Self-hosted Cloudflare Relay (\$0 free tier)</strong></summary>
+
+Viraliz runs **100% locally** for Wi-Fi QR phone transfer, MP4/JPEG export, Publish Packs, and TikTok Studio drafts.
+
+If you also want **unattended offline scheduled posting** (posts even while your Mac is asleep) or **TikTok / Instagram Direct API** publishing, you can deploy the optional Workers + KV relay on Cloudflare's free tier (no credit card or R2 subscription required):
+
+- Setup guide: [`infra/cf-relay/README.md`](infra/cf-relay/README.md)
+- Then paste your Relay URL & Secret in **Viraliz Studio → Settings → Cloud Relay** (or run `bun run cli settings set --relay-url ... --relay-secret ...`).
+
+</details>
+
 <div align="center">
 <br />
 Made with Bun, React, Playwright and FFmpeg. Runs on your laptop, forever.

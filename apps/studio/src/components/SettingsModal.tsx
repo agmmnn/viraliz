@@ -1,7 +1,9 @@
 import {
   CheckmarkCircle02Icon,
+  CloudIcon,
   ComputerIcon,
   Copy01Icon,
+  Globe02Icon,
   Link01Icon,
   Loading03Icon,
   RefreshIcon,
@@ -22,10 +24,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
+import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { studioApi } from "@/lib/api";
 import type { ConnectedAccount, SystemStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+const CF_RELAY_DEPLOY_URL =
+  "https://deploy.workers.cloudflare.com/?url=https://github.com/agmmnn/viraliz/tree/main/infra/cf-relay";
+const CF_RELAY_GUIDE_URL =
+  "https://github.com/agmmnn/viraliz/blob/main/infra/cf-relay/README.md";
 
 const PROVIDER_META: Record<
   "codex-cli" | "claude-cli" | "gemini-cli" | "local-openai",
@@ -43,12 +51,16 @@ export function SettingsModal({
   aiProvider,
   accounts,
   onChangeAiProvider,
+  onRelayChanged,
+  onAccountsChanged,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   aiProvider: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai";
   accounts: ConnectedAccount[];
   onChangeAiProvider: (p: "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai") => void;
+  onRelayChanged?: (configured: boolean) => void;
+  onAccountsChanged?: () => Promise<void>;
 }) {
   const [status, setStatus] = React.useState<SystemStatus | null>(null);
   const [loading, setLoading] = React.useState(false);
@@ -56,21 +68,115 @@ export function SettingsModal({
   const [launchingQr, setLaunchingQr] = React.useState<string | null>(null);
   const [copiedMcp, setCopiedMcp] = React.useState(false);
 
+  // Optional Cloudflare Relay state
+  const [relayUrl, setRelayUrl] = React.useState("");
+  const [relaySecret, setRelaySecret] = React.useState("");
+  const [savingRelay, setSavingRelay] = React.useState(false);
+  const [testingRelay, setTestingRelay] = React.useState(false);
+  const [relayTestResult, setRelayTestResult] = React.useState<{
+    ok: boolean;
+    detail: string;
+  } | null>(null);
+  const [claimState, setClaimState] = React.useState("");
+  const [claimCode, setClaimCode] = React.useState("");
+  const [claimingAccount, setClaimingAccount] = React.useState(false);
+
   const refresh = React.useCallback(async () => {
     setLoading(true);
     try {
       const s = await studioApi.status();
       setStatus(s);
+      setRelayUrl(s.relay?.url ?? s.settings.relayUrl ?? "");
+      setRelaySecret("");
+      setRelayTestResult(null);
+      onRelayChanged?.(Boolean(s.relay?.configured));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not load system status");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onRelayChanged]);
 
   React.useEffect(() => {
     if (open) void refresh();
   }, [open, refresh]);
+
+  const handleSaveRelay = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanUrl = relayUrl.trim().replace(/\/$/, "");
+    const cleanSecret = relaySecret.trim();
+    if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
+      toast.error("Relay URL must start with https://");
+      return;
+    }
+    setSavingRelay(true);
+    try {
+      await studioApi.updateSettings({
+        relayUrl: cleanUrl || null,
+        ...(cleanSecret ? { relaySecret: cleanSecret } : !cleanUrl ? { relaySecret: null } : {}),
+      });
+      toast.success(cleanUrl ? "Saved Cloudflare Relay settings" : "Cleared Cloudflare Relay settings");
+      await refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save relay settings");
+    } finally {
+      setSavingRelay(false);
+    }
+  };
+
+  const handleTestRelay = async () => {
+    setTestingRelay(true);
+    setRelayTestResult(null);
+    try {
+      const res = await studioApi.testRelay({
+        relayUrl: relayUrl.trim() || undefined,
+        relaySecret: relaySecret.trim() || undefined,
+      });
+      setRelayTestResult({ ok: res.ok, detail: res.detail });
+      if (res.ok) toast.success("Cloudflare Relay connected");
+      else toast.error(res.detail);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Relay test failed";
+      setRelayTestResult({ ok: false, detail: msg });
+      toast.error(msg);
+    } finally {
+      setTestingRelay(false);
+    }
+  };
+
+  const handleClearRelay = async () => {
+    setSavingRelay(true);
+    try {
+      await studioApi.updateSettings({ relayUrl: null, relaySecret: null });
+      setRelayUrl("");
+      setRelaySecret("");
+      setRelayTestResult(null);
+      toast.message("Disconnected Cloudflare Relay (back to local-only mode)");
+      await refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not clear relay");
+    } finally {
+      setSavingRelay(false);
+    }
+  };
+
+  const handleClaimTikTok = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!claimState.trim() || !claimCode.trim()) return;
+    setClaimingAccount(true);
+    try {
+      const acc = await studioApi.claimTikTokAccount(claimState.trim(), claimCode.trim());
+      toast.success(`Linked TikTok account @${acc.handle}`);
+      setClaimState("");
+      setClaimCode("");
+      await onAccountsChanged?.();
+      await refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not claim TikTok account");
+    } finally {
+      setClaimingAccount(false);
+    }
+  };
 
   const handleImportCdp = async (service: "tiktok" | "pinterest") => {
     setImportingCdp(service);
@@ -274,7 +380,193 @@ export function SettingsModal({
 
           <Separator />
 
-          {/* ---- 3. CONNECTED CHANNELS & MCP CONFIG ---- */}
+          {/* ---- 3. OPTIONAL CLOUDFLARE RELAY ($0 FREE TIER) ---- */}
+          <section className="flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <Icon icon={CloudIcon} className="size-3.5" />
+                Cloud Relay (Optional · Free Cloudflare Workers + KV)
+              </span>
+              <Badge variant={status?.relay?.configured ? "success" : "secondary"}>
+                {status?.relay?.configured
+                  ? status.relay.source === "env"
+                    ? "Connected (env)"
+                    : "Connected"
+                  : "Local-Only Mode"}
+              </Badge>
+            </div>
+
+            <div className="surface-well flex flex-col gap-3 rounded-xl p-3.5">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <p className="max-w-lg text-xs leading-relaxed text-muted-foreground">
+                  Not required for Wi-Fi QR, MP4 export, Publish Packs, or TikTok Studio drafts.
+                  Deploy on Cloudflare's free Workers + KV plan (no credit card or R2 required)
+                  only if you want offline scheduling or TikTok/Instagram Direct API posting.
+                </p>
+                <div className="flex shrink-0 items-center gap-2 text-xs">
+                  <a
+                    href={CF_RELAY_DEPLOY_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 font-medium text-foreground hover:bg-[var(--tint-hover)]"
+                  >
+                    <Icon icon={Globe02Icon} className="size-3.5" />
+                    Deploy Worker
+                  </a>
+                  <a
+                    href={CF_RELAY_GUIDE_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                  >
+                    5-min guide
+                  </a>
+                </div>
+              </div>
+
+              <form onSubmit={handleSaveRelay} className="flex flex-col gap-2.5">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor="cf-relay-url" className="text-[11px] font-medium text-muted-foreground">
+                      Relay URL
+                    </label>
+                    <Input
+                      id="cf-relay-url"
+                      value={relayUrl}
+                      onChange={(e) => setRelayUrl(e.target.value)}
+                      spellCheck={false}
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      placeholder="https://relay.yourdomain.com"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor="cf-relay-secret" className="text-[11px] font-medium text-muted-foreground">
+                      Relay Secret (RELAY_SECRET)
+                    </label>
+                    <Input
+                      id="cf-relay-secret"
+                      type="password"
+                      value={relaySecret}
+                      onChange={(e) => setRelaySecret(e.target.value)}
+                      spellCheck={false}
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      placeholder={
+                        status?.relay?.hasSecret
+                          ? "Saved — leave blank to keep"
+                          : "Paste your RELAY_SECRET"
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={testingRelay || (!relayUrl.trim() && !status?.relay?.url)}
+                      onClick={() => void handleTestRelay()}
+                    >
+                      <Icon
+                        icon={testingRelay ? Loading03Icon : RefreshIcon}
+                        className={cn(testingRelay && "animate-spin-snappy")}
+                      />
+                      Test Connection
+                    </Button>
+                    <Button type="submit" size="sm" variant="secondary" disabled={savingRelay}>
+                      {savingRelay ? (
+                        <Icon icon={Loading03Icon} className="animate-spin-snappy" />
+                      ) : (
+                        <Icon icon={CheckmarkCircle02Icon} />
+                      )}
+                      Save Relay
+                    </Button>
+                    {status?.relay?.configured && status.relay.source !== "env" && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={savingRelay}
+                        onClick={() => void handleClearRelay()}
+                      >
+                        Disconnect
+                      </Button>
+                    )}
+                  </div>
+                  {relayTestResult && (
+                    <span
+                      className={cn(
+                        "selectable text-xs",
+                        relayTestResult.ok
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-red-600 dark:text-red-400",
+                      )}
+                    >
+                      {relayTestResult.detail}
+                    </span>
+                  )}
+                </div>
+              </form>
+
+              {status?.relay?.configured && status.relay.url && (
+                <form
+                  onSubmit={handleClaimTikTok}
+                  className="flex flex-col gap-2 border-t border-border pt-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-foreground">
+                      Link TikTok Direct API Account
+                    </span>
+                    <a
+                      href={`${status.relay.url}/api/tiktok/auth`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs font-medium text-sky-600 underline underline-offset-2 hover:text-sky-500 dark:text-sky-400"
+                    >
+                      1. Authorize TikTok in browser →
+                    </a>
+                  </div>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Input
+                      value={claimState}
+                      onChange={(e) => setClaimState(e.target.value)}
+                      spellCheck={false}
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      placeholder="Paste --state value"
+                    />
+                    <Input
+                      value={claimCode}
+                      onChange={(e) => setClaimCode(e.target.value)}
+                      spellCheck={false}
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      placeholder="Paste --code value"
+                    />
+                    <Button
+                      type="submit"
+                      size="sm"
+                      variant="secondary"
+                      className="shrink-0"
+                      disabled={claimingAccount || !claimState.trim() || !claimCode.trim()}
+                    >
+                      {claimingAccount && (
+                        <Icon icon={Loading03Icon} className="animate-spin-snappy" />
+                      )}
+                      Link Account
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </section>
+
+          <Separator />
+
+          {/* ---- 4. CONNECTED CHANNELS & MCP CONFIG ---- */}
           <section className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">

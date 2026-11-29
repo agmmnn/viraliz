@@ -216,6 +216,7 @@ export function App() {
   const [aiProvider, setAiProvider] = React.useState<
     "claude-cli" | "codex-cli" | "gemini-cli" | "local-openai"
   >("codex-cli");
+  const [relayConfigured, setRelayConfigured] = React.useState(false);
   const [lint, setLint] = React.useState<LintReport | null>(null);
   const [deckReview, setDeckReview] = React.useState<DeckReviewReport | null>(null);
   const [reviewingDeck, setReviewingDeck] = React.useState(false);
@@ -302,6 +303,7 @@ export function App() {
         if (stat.settings?.aiProvider) {
           setAiProvider(stat.settings.aiProvider);
         }
+        setRelayConfigured(Boolean(stat.relay?.configured));
       })
       .catch(() => {});
   }, []);
@@ -369,6 +371,15 @@ export function App() {
         }
         if (data.type === "calendar.updated" || data.type === "external.sync") {
           void studioApi.getCalendar().then(setCalendar);
+        }
+        if (data.type === "account.updated" || data.type === "external.sync") {
+          void studioApi.listAccounts().then(setAccounts);
+        }
+        if (data.type === "settings.updated" || data.type === "external.sync") {
+          void studioApi
+            .status()
+            .then((s) => setRelayConfigured(Boolean(s.relay?.configured)))
+            .catch(() => {});
         }
         if (data.type === "blueprint.updated" || data.type === "external.sync") {
           void studioApi.listBlueprints().then(setBlueprints);
@@ -1367,6 +1378,8 @@ export function App() {
             slideshows={slideshows}
             accounts={accounts}
             calendar={calendar}
+            relayConfigured={relayConfigured}
+            onOpenSettings={() => setSettingsOpen(true)}
             onReload={loadWorkspace}
           />
         ) : (
@@ -1570,6 +1583,11 @@ export function App() {
         onChangeAiProvider={(p) => {
           setAiProvider(p);
           void studioApi.updateSettings({ aiProvider: p }).catch(() => {});
+        }}
+        onRelayChanged={setRelayConfigured}
+        onAccountsChanged={async () => {
+          const accs = await studioApi.listAccounts();
+          setAccounts(accs);
         }}
       />
 

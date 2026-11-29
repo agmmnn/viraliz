@@ -276,6 +276,13 @@ export interface SystemStatus {
     localOpenAiModel?: string;
     chromeCdpUrl?: string | null;
     autoContrast?: boolean;
+    relayUrl?: string | null;
+  };
+  relay?: {
+    configured: boolean;
+    url: string | null;
+    hasSecret: boolean;
+    source: "env" | "settings" | "none";
   };
   counts: Record<string, number>;
   providers: Array<{ id: string; available: boolean; detail: string }>;

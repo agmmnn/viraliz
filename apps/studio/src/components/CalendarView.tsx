@@ -2,6 +2,7 @@ import {
   Calendar03Icon,
   Cancel01Icon,
   CheckmarkCircle02Icon,
+  CloudIcon,
   Download01Icon,
   Loading03Icon,
   PlayIcon,
@@ -28,6 +29,8 @@ interface CalendarViewProps {
   slideshows: Slideshow[];
   accounts: ConnectedAccount[];
   calendar: CalendarEntry[];
+  relayConfigured?: boolean;
+  onOpenSettings?: () => void;
   onReload: () => Promise<void>;
 }
 
@@ -35,6 +38,8 @@ export const CalendarView = React.memo(function CalendarView({
   slideshows,
   accounts,
   calendar,
+  relayConfigured = false,
+  onOpenSettings,
   onReload,
 }: CalendarViewProps) {
   const [slideshowId, setSlideshowId] = React.useState<string>(slideshows[0]?.id ?? "");
@@ -231,6 +236,33 @@ export const CalendarView = React.memo(function CalendarView({
                   </SelectGroup>
                 </SelectContent>
               </Select>
+            </div>
+          )}
+
+          {(target === "tiktok-api" || target === "instagram") && !relayConfigured && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900 md:col-span-12 dark:text-amber-200">
+              <div className="flex items-center gap-2">
+                <Icon icon={CloudIcon} className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span>
+                  Direct API posting uses an optional self-hosted Cloudflare Relay ($0 free tier)
+                  for OAuth and verified-domain media hosting.
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                {onOpenSettings && (
+                  <Button type="button" size="sm" variant="secondary" onClick={onOpenSettings}>
+                    Configure Cloud Relay…
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setTarget("publish-pack")}
+                >
+                  Use Local Publish Pack
+                </Button>
+              </div>
             </div>
           )}
 
