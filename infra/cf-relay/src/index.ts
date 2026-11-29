@@ -257,6 +257,24 @@ export default {
 
     // 2. TikTok OAuth start (opens in system browser)
     if (req.method === "GET" && url.pathname === "/api/tiktok/auth") {
+      if (!env.TIKTOK_CLIENT_KEY || !env.TIKTOK_CLIENT_SECRET) {
+        const safeCallback = escapeHtml(`${origin}/api/tiktok/callback`);
+        return new Response(
+          `<!doctype html><html><body style="font-family:system-ui,-apple-system,sans-serif;padding:40px;max-width:640px;margin:auto;line-height:1.55;color:#111">
+            <h2>TikTok App Credentials Not Configured Yet</h2>
+            <p>Your <code>viraliz-relay</code> worker is running, but <code>TIKTOK_CLIENT_KEY</code> and <code>TIKTOK_CLIENT_SECRET</code> are not set in Cloudflare yet.</p>
+            <ol>
+              <li>Create an app at <a href="https://developers.tiktok.com" target="_blank" rel="noreferrer">developers.tiktok.com</a> (use <strong>Sandbox</strong> mode to test immediately).</li>
+              <li>Add <strong>Login Kit</strong> + <strong>Content Posting API</strong> and set this Redirect URI:<br>
+                <code style="display:block;margin-top:6px;background:#f4f4f6;padding:10px;border-radius:8px;word-break:break-all">${safeCallback}</code>
+              </li>
+              <li>In Cloudflare Dashboard → <strong>Workers &amp; Pages → Settings → Variables and Secrets</strong>, add <code>TIKTOK_CLIENT_KEY</code> and <code>TIKTOK_CLIENT_SECRET</code>, then click <strong>Deploy</strong>.</li>
+              <li>Refresh this page to authorize TikTok.</li>
+            </ol>
+          </body></html>`,
+          { status: 500, headers: { "Content-Type": "text/html; charset=utf-8" } },
+        );
+      }
       const state = url.searchParams.get("state") || randomToken(18);
       const redirectUri = `${origin}/api/tiktok/callback`;
       const authUrl = `${TIKTOK_AUTH_URL}?${new URLSearchParams({
