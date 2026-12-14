@@ -1,8 +1,8 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Asset, Store } from "@viraliz/core";
-import { DESKTOP_UA, openPersistentContext } from "./profiles.ts";
+import { DESKTOP_UA, isServiceSignedIn, openPersistentContext } from "./profiles.ts";
 
 export interface StockImageCandidate {
   id: string;
@@ -24,64 +24,96 @@ interface PinterestAuth {
   expiresAt: number;
 }
 
-let cachedGuestAuth: PinterestAuth | null = null;
+const SIGNED_IN_AUTH_TTL_MS = 15 * 60_000;
+const NEGATIVE_AUTH_TTL_MS = 60_000;
 
-async function getGuestPinterestAuth(): Promise<PinterestAuth> {
-  if (cachedGuestAuth && cachedGuestAuth.expiresAt > Date.now()) {
-    return cachedGuestAuth;
+interface PinterestAuthCacheEntry {
+  auth: PinterestAuth | null;
+  expiresAt: number;
+}
+
+const signedInAuthCache = new Map<string, PinterestAuthCacheEntry>();
+const inFlightAuthLookups = new Map<string, Promise<PinterestAuth | null>>();
+
+export function invalidatePinterestAuthCache(profileDir?: string): void {
+  if (profileDir) {
+    signedInAuthCache.delete(profileDir);
+    inFlightAuthLookups.delete(profileDir);
+    return;
   }
-  const res = await fetch(`${PINTEREST_ORIGIN}/`, {
-    headers: {
-      "User-Agent": DESKTOP_UA,
-      Accept: "text/html,application/xhtml+xml",
-    },
-    signal: AbortSignal.timeout(15_000),
-  });
-  const setCookies = res.headers.getSetCookie?.() ?? [];
-  const pairs: string[] = [];
-  let csrf = "";
-  for (const raw of setCookies) {
-    const kv = raw.split(";")[0]?.trim();
-    if (!kv) continue;
-    pairs.push(kv);
-    if (kv.startsWith("csrftoken=")) {
-      csrf = kv.slice("csrftoken=".length);
-    }
-  }
-  if (!csrf) {
-    csrf = crypto.randomUUID().replace(/-/g, "");
-    pairs.push(`csrftoken=${csrf}`);
-  }
-  cachedGuestAuth = {
-    cookie: pairs.join("; "),
-    csrf,
-    signedIn: false,
-    expiresAt: Date.now() + 20 * 60_000,
-  };
-  return cachedGuestAuth;
+  signedInAuthCache.clear();
+  inFlightAuthLookups.clear();
 }
 
 async function getSignedInPinterestAuth(store?: Store): Promise<PinterestAuth | null> {
   if (!store) return null;
-  try {
-    const ctx = await openPersistentContext(store, "pinterest", true);
-    try {
-      const cookies = await ctx.cookies(PINTEREST_ORIGIN);
-      const isSigned = cookies.some((c) => c.name === "_auth" && c.value === "1");
-      const csrf = cookies.find((c) => c.name === "csrftoken")?.value;
-      if (!isSigned || !csrf) return null;
-      return {
-        cookie: cookies.map((c) => `${c.name}=${c.value}`).join("; "),
-        csrf,
-        signedIn: true,
-        expiresAt: Date.now() + 15 * 60_000,
-      };
-    } finally {
-      await ctx.close().catch(() => {});
-    }
-  } catch {
+  const profileDir = store.paths.profileDir("pinterest");
+  const now = Date.now();
+  const cached = signedInAuthCache.get(profileDir);
+  if (cached && cached.expiresAt > now) {
+    return cached.auth;
+  }
+  if (cached) {
+    signedInAuthCache.delete(profileDir);
+  }
+
+  const inFlight = inFlightAuthLookups.get(profileDir);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  if (!existsSync(profileDir)) {
+    signedInAuthCache.set(profileDir, {
+      auth: null,
+      expiresAt: now + NEGATIVE_AUTH_TTL_MS,
+    });
     return null;
   }
+
+  let lookupPromise: Promise<PinterestAuth | null> | undefined;
+  lookupPromise = (async (): Promise<PinterestAuth | null> => {
+    try {
+      const ctx = await openPersistentContext(store, "pinterest", true);
+      try {
+        const cookies = await ctx.cookies(PINTEREST_ORIGIN);
+        const isSigned = isServiceSignedIn("pinterest", cookies);
+        const csrf = cookies.find((c) => c.name === "csrftoken")?.value;
+        if (!isSigned || !csrf) {
+          if (inFlightAuthLookups.get(profileDir) === lookupPromise) {
+            signedInAuthCache.set(profileDir, {
+              auth: null,
+              expiresAt: Date.now() + NEGATIVE_AUTH_TTL_MS,
+            });
+          }
+          return null;
+        }
+        const auth: PinterestAuth = {
+          cookie: cookies.map((c) => `${c.name}=${c.value}`).join("; "),
+          csrf,
+          signedIn: true,
+          expiresAt: Date.now() + SIGNED_IN_AUTH_TTL_MS,
+        };
+        if (inFlightAuthLookups.get(profileDir) === lookupPromise) {
+          signedInAuthCache.set(profileDir, {
+            auth,
+            expiresAt: auth.expiresAt,
+          });
+        }
+        return auth;
+      } finally {
+        await ctx.close().catch(() => {});
+      }
+    } catch {
+      return null;
+    } finally {
+      if (inFlightAuthLookups.get(profileDir) === lookupPromise) {
+        inFlightAuthLookups.delete(profileDir);
+      }
+    }
+  })();
+
+  inFlightAuthLookups.set(profileDir, lookupPromise);
+  return lookupPromise;
 }
 
 function parsePinItem(item: Record<string, unknown>): StockImageCandidate | null {
@@ -205,24 +237,26 @@ export async function searchPinterest(
   const limit = options?.limit ?? 20;
 
   // Fast path: direct API call when signed-in cookies are available
-  const signedAuth = await getSignedInPinterestAuth(options?.store);
-  if (signedAuth) {
+  const profileDir = options?.store?.paths.profileDir("pinterest");
+  const sourceUrl = `/search/pins/?q=${encodeURIComponent(query)}`;
+  const payload = {
+    options: {
+      query,
+      scope: "pins",
+      page_size: Math.min(50, Math.max(20, limit * 2)),
+      appliedProductFilters: "---",
+      auto_correction_disabled: false,
+    },
+    context: {},
+  };
+  const url = `${PINTEREST_ORIGIN}/resource/BaseSearchResource/get/?${new URLSearchParams({
+    source_url: sourceUrl,
+    data: JSON.stringify(payload),
+  })}`;
+
+  let signedAuth = await getSignedInPinterestAuth(options?.store);
+  for (let attempt = 0; attempt < 2 && signedAuth; attempt++) {
     try {
-      const sourceUrl = `/search/pins/?q=${encodeURIComponent(query)}`;
-      const payload = {
-        options: {
-          query,
-          scope: "pins",
-          page_size: Math.min(50, Math.max(20, limit * 2)),
-          appliedProductFilters: "---",
-          auto_correction_disabled: false,
-        },
-        context: {},
-      };
-      const url = `${PINTEREST_ORIGIN}/resource/BaseSearchResource/get/?${new URLSearchParams({
-        source_url: sourceUrl,
-        data: JSON.stringify(payload),
-      })}`;
       const res = await fetch(url, {
         headers: {
           Accept: "application/json, text/javascript, */*; q=0.01",
@@ -251,9 +285,17 @@ export async function searchPinterest(
           if (portrait.length > 0) candidates = portrait;
         }
         if (candidates.length > 0) return candidates.slice(0, limit);
+        break;
       }
+      if ((res.status === 401 || res.status === 403) && attempt === 0) {
+        invalidatePinterestAuthCache(profileDir);
+        signedAuth = await getSignedInPinterestAuth(options?.store);
+        continue;
+      }
+      break;
     } catch {
       // Fall through to real browser search
+      break;
     }
   }
 

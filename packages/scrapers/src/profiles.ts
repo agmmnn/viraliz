@@ -9,6 +9,7 @@ import {
   type Page,
   chromium,
 } from "playwright-core";
+import { invalidatePinterestAuthCache } from "./pinterest.ts";
 
 export type AuthService = "tiktok" | "pinterest";
 
@@ -57,6 +58,13 @@ const SERVICE_CONFIG: Record<
     },
   },
 };
+
+export function isServiceSignedIn(
+  service: AuthService,
+  cookies: Array<{ name: string; value: string; expires?: number }>,
+): boolean {
+  return SERVICE_CONFIG[service].isSignedIn(cookies);
+}
 
 export interface DiscoveredDevToolsEndpoint {
   channel: string;
@@ -468,6 +476,10 @@ export async function importAuthFromCdp(
     }
   }
 
+  if (service === "pinterest") {
+    invalidatePinterestAuthCache(profileDir);
+  }
+
   return {
     service,
     cdpUrl,
@@ -519,6 +531,10 @@ export async function importAuthCookiesFile(
     } finally {
       await persistentCtx.close().catch(() => {});
     }
+  }
+
+  if (service === "pinterest") {
+    invalidatePinterestAuthCache(profileDir);
   }
 
   return {
@@ -681,6 +697,7 @@ export async function interactiveSignIn(
   let signedIn = false;
   let cookieCount = 0;
 
+  const profileDir = store.paths.profileDir(service);
   try {
     while (Date.now() < deadline && !page.isClosed()) {
       const cookies = await context.cookies(cfg.origin);
@@ -693,9 +710,11 @@ export async function interactiveSignIn(
     }
   } finally {
     await context.close().catch(() => {});
+    if (service === "pinterest") {
+      invalidatePinterestAuthCache(profileDir);
+    }
   }
 
-  const profileDir = store.paths.profileDir(service);
   return {
     signedIn,
     service,
