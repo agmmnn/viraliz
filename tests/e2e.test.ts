@@ -59,6 +59,7 @@ import {
   exportSlideshowVideo,
   findBestVerticalBand,
   measureBeatAlignment,
+  optimizeSlideshowPlacement,
   planBeatSyncedDurations,
   PLATFORM_SAFE_ZONES,
   renderSlideshowToDisk,
@@ -660,6 +661,315 @@ describe("Advanced Prompts & Pixel-Luma Dynamic Text Placement", () => {
     // Exposure lift only kicks in on genuinely dark (<0.28) frames
     expect(computeTikTokExposureBoost(0.45)).toBe(1.0);
     expect(computeTikTokExposureBoost(0.16)).toBe(1.2);
+  });
+
+  test("optimizeSlideshowPlacement handles mixed photo/text-card slides, contain gradients, autoExposure, broken images, and deterministic order", async () => {
+    const localTemp = mkdtempSync(join(tmpdir(), "viraliz-contrast-mixed-"));
+    const localStore = new Store(localTemp);
+    try {
+      const svgDataUrl = (topHex: string, bottomHex: string) =>
+        `data:image/svg+xml;base64,${Buffer.from(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920"><rect width="1080" height="960" fill="${topHex}"/><rect y="960" width="1080" height="960" fill="${bottomHex}"/></svg>`,
+        ).toString("base64")}`;
+
+      // Zero-photo deck should return early with no adjustments
+      const textOnlyDeck = localStore.createSlideshow({
+        title: "Text-only deck",
+        platform: "tiktok-9x16",
+        slides: [
+          {
+            id: "tc-only",
+            kind: "text-card",
+            imageAssetId: null,
+            imagePath: null,
+            backgroundColor: "#faf8f4",
+            backgroundGradient: null,
+            fit: "cover",
+            scrimOpacity: 0,
+            exposureBoost: 1.0,
+            overlays: [],
+            texts: [
+              {
+                id: "t-tc",
+                text: "Just a text card",
+                x: 50,
+                y: 50,
+                width: 70,
+                align: "center",
+                fontFamily: "TikTok Display",
+                color: "#111114",
+                fontScale: 1.0,
+                weight: 700,
+                italic: false,
+                style: "plain",
+                lineHeight: 1.2,
+              },
+            ],
+            imagePrompt: null,
+            notes: null,
+          },
+        ],
+      });
+      const textOnlyRes = await optimizeSlideshowPlacement(localStore, textOnlyDeck.id, { autoExposure: true });
+      expect(textOnlyRes.adjustments).toEqual([]);
+
+      const mixedDeck = localStore.createSlideshow({
+        title: "Mixed placement regression deck",
+        platform: "tiktok-9x16",
+        slides: [
+          {
+            id: "s0-text-card",
+            kind: "text-card",
+            imageAssetId: null,
+            imagePath: null,
+            backgroundColor: "#faf8f4",
+            backgroundGradient: null,
+            fit: "cover",
+            scrimOpacity: 0,
+            exposureBoost: 1.0,
+            overlays: [],
+            texts: [
+              {
+                id: "t0",
+                text: "Unchanged text card",
+                x: 75,
+                y: 84,
+                width: 40,
+                align: "left",
+                fontFamily: "TikTok Display",
+                color: "#111114",
+                fontScale: 1.0,
+                weight: 700,
+                italic: false,
+                style: "plain",
+                lineHeight: 1.2,
+              },
+            ],
+            imagePrompt: null,
+            notes: null,
+          },
+          {
+            id: "s1-bright-top",
+            kind: "photo",
+            imageAssetId: null,
+            imagePath: svgDataUrl("#f5f5f5", "#141418"),
+            backgroundColor: "#111114",
+            backgroundGradient: null,
+            fit: "cover",
+            scrimOpacity: 0,
+            exposureBoost: 1.0,
+            overlays: [],
+            texts: [
+              {
+                id: "t1",
+                text: "Shift down & clamp left",
+                x: 75,
+                y: 22,
+                width: 40,
+                align: "left",
+                fontFamily: "TikTok Display",
+                color: "#ffffff",
+                fontScale: 1.0,
+                weight: 700,
+                italic: false,
+                style: "plain",
+                lineHeight: 1.2,
+              },
+            ],
+            imagePrompt: null,
+            notes: null,
+          },
+          {
+            id: "s2-contain",
+            kind: "photo",
+            imageAssetId: null,
+            imagePath: svgDataUrl("#78503c", "#281e14"),
+            backgroundColor: "#111114",
+            backgroundGradient: null,
+            fit: "contain",
+            scrimOpacity: 0,
+            exposureBoost: 1.0,
+            overlays: [],
+            texts: [],
+            imagePrompt: null,
+            notes: null,
+          },
+          {
+            id: "s3-underexposed",
+            kind: "photo",
+            imageAssetId: null,
+            imagePath: svgDataUrl("#101014", "#101014"),
+            backgroundColor: "#111114",
+            backgroundGradient: null,
+            fit: "cover",
+            scrimOpacity: 0,
+            exposureBoost: 1.0,
+            overlays: [],
+            texts: [],
+            imagePrompt: null,
+            notes: null,
+          },
+          {
+            id: "s4-broken-image",
+            kind: "photo",
+            imageAssetId: null,
+            imagePath: "data:image/png;base64,not-a-valid-png",
+            backgroundColor: "#111114",
+            backgroundGradient: null,
+            fit: "cover",
+            scrimOpacity: 0,
+            exposureBoost: 1.0,
+            overlays: [],
+            texts: [
+              {
+                id: "t4",
+                text: "Broken image slide",
+                x: 50,
+                y: 22,
+                width: 70,
+                align: "center",
+                fontFamily: "TikTok Display",
+                color: "#ffffff",
+                fontScale: 1.0,
+                weight: 700,
+                italic: false,
+                style: "plain",
+                lineHeight: 1.2,
+              },
+            ],
+            imagePrompt: null,
+            notes: null,
+          },
+          {
+            id: "s5-bottom-unsafe",
+            kind: "photo",
+            imageAssetId: null,
+            imagePath: svgDataUrl("#f5f5f5", "#141418"),
+            backgroundColor: "#111114",
+            backgroundGradient: null,
+            fit: "cover",
+            scrimOpacity: 0,
+            exposureBoost: 1.0,
+            overlays: [],
+            texts: [
+              {
+                id: "t5",
+                text: "Pulled out of caption zone",
+                x: 50,
+                y: 84,
+                width: 70,
+                align: "center",
+                fontFamily: "TikTok Display",
+                color: "#ffffff",
+                fontScale: 1.0,
+                weight: 700,
+                italic: false,
+                style: "plain",
+                lineHeight: 1.2,
+              },
+            ],
+            imagePrompt: null,
+            notes: null,
+          },
+        ],
+      });
+
+      const res = await optimizeSlideshowPlacement(localStore, mixedDeck.id, { autoExposure: true });
+      const slideIndices = res.adjustments.map((a) => a.slideIndex);
+      // Deterministic ascending order, skipping text-card (0) and broken image (4)
+      expect(slideIndices).toEqual([...slideIndices].sort((a, b) => a - b));
+      expect(slideIndices).not.toContain(0);
+      expect(slideIndices).not.toContain(4);
+      expect(slideIndices).toContain(1);
+      expect(slideIndices).toContain(2);
+      expect(slideIndices).toContain(3);
+      expect(slideIndices).toContain(5);
+
+      const updated = localStore.getSlideshow(mixedDeck.id)!;
+      // Slide 0 text-card untouched
+      expect(updated.slides[0].texts[0].y).toBe(84);
+      expect(updated.slides[0].texts[0].x).toBe(75);
+      // Slide 1 shifted down into dark band & clamped horizontally
+      expect(updated.slides[1].texts[0].y).toBeGreaterThanOrEqual(54);
+      expect(updated.slides[1].texts[0].x + updated.slides[1].texts[0].width / 2).toBeLessThanOrEqual(85);
+      // Slide 2 received dynamic contain gradient
+      expect(updated.slides[2].backgroundGradient).toMatch(/^linear-gradient\(180deg, rgb\(/);
+      // Slide 3 received autoExposure lift
+      expect(updated.slides[3].exposureBoost).toBeGreaterThan(1.0);
+      // Slide 5 pulled into vertical safe zone
+      expect(updated.slides[5].texts[0].y).toBeLessThanOrEqual(PLATFORM_SAFE_ZONES["tiktok-9x16"].maxTextY);
+    } finally {
+      localStore.close();
+      rmSync(localTemp, { recursive: true, force: true });
+    }
+  });
+
+  test("optimizeSlideshowPlacement samples a 10-slide photo deck in parallel without a 300ms per-slide sleep", async () => {
+    const localTemp = mkdtempSync(join(tmpdir(), "viraliz-contrast-perf-"));
+    const localStore = new Store(localTemp);
+    try {
+      const brightTopDarkBottom = `data:image/svg+xml;base64,${Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920"><rect width="1080" height="960" fill="#f5f5f5"/><rect y="960" width="1080" height="960" fill="#141418"/></svg>`,
+      ).toString("base64")}`;
+
+      const makePhotoSlide = (i: number) => ({
+        id: `perf-slide-${i}`,
+        kind: "photo" as const,
+        imageAssetId: null,
+        imagePath: brightTopDarkBottom,
+        backgroundColor: "#111114",
+        backgroundGradient: null,
+        fit: "cover" as const,
+        scrimOpacity: 0,
+        exposureBoost: 1.0,
+        overlays: [],
+        texts: [
+          {
+            id: `perf-text-${i}`,
+            text: `Slide ${i + 1}`,
+            x: 50,
+            y: 22,
+            width: 70,
+            align: "center" as const,
+            fontFamily: "TikTok Display",
+            color: "#ffffff",
+            fontScale: 1.0,
+            weight: 700,
+            italic: false,
+            style: "plain" as const,
+            lineHeight: 1.2,
+          },
+        ],
+        imagePrompt: null,
+        notes: null,
+      });
+
+      // Ensure Chromium is already warm even if this test is run in isolation
+      const warmupDeck = localStore.createSlideshow({
+        title: "Warmup 1-slide",
+        platform: "tiktok-9x16",
+        slides: [makePhotoSlide(0)],
+      });
+      await optimizeSlideshowPlacement(localStore, warmupDeck.id);
+
+      const tenSlideDeck = localStore.createSlideshow({
+        title: "10-slide parallel contrast deck",
+        platform: "tiktok-9x16",
+        slides: Array.from({ length: 10 }, (_, i) => makePhotoSlide(i)),
+      });
+
+      const t0 = performance.now();
+      const res = await optimizeSlideshowPlacement(localStore, tenSlideDeck.id);
+      const elapsedMs = performance.now() - t0;
+
+      expect(res.adjustments).toHaveLength(10);
+      expect(res.adjustments.map((a) => a.slideIndex)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      // A 300ms per-slide sequential sleep imposes a hard >=3,000ms floor across 10 slides
+      expect(elapsedMs).toBeLessThan(2500);
+    } finally {
+      localStore.close();
+      rmSync(localTemp, { recursive: true, force: true });
+    }
   });
 
   test("detects 120 BPM synthetic kicks and snaps slide cuts onto downbeats with lower error than fixed pacing", () => {
